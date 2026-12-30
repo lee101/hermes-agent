@@ -3059,6 +3059,10 @@ class _StreamingCall(StreamingWaitMonitor):
                         # whole-content re-join runs only until the first emitted delta.
                         or (not self.deltas_were_sent["yes"] and router_timeout_shim_may_follow("".join(content_parts)))):
                     pending_text_parts.append(delta_content)
+                    # On the first fragment the guard just classified this
+                    # exact text. Only probe again once more content arrives.
+                    if len(content_parts) == 1:
+                        continue
                     pending = "".join(pending_text_parts)
                     if not (_provider_stream_text_may_be_sse(pending) or router_timeout_shim_may_follow(pending)):
                         _flush_pending_stream_text()

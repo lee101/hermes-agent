@@ -12,6 +12,9 @@ _MAX_ROWS = 8192
 _INLINE_ROWS = 8
 _ROW = struct.Struct("=5i")
 _SmallBuffer = ctypes.c_int32 * (5 * _INLINE_ROWS)
+_OverflowBuffers = tuple((n, ctypes.c_int32 * (5 * n)) for n in (64, 512, _MAX_ROWS))
+_FIELD_PREFIXES = ("data:", "event:", "id:", "retry:", ":")
+_PENDING_KEYS = frozenset(key[:i] for key in _FIELD_PREFIXES for i in range(1, len(key)))
 
 
 @functools.lru_cache(maxsize=1)
@@ -38,12 +41,29 @@ def probe(text: str) -> bool | None:
     kernel = _kernel()
     if kernel is None:
         return None
-    if text.isascii():
-        result = kernel(text.encode("ascii"), len(text), None, 0)
-    elif kernel.wide is not None and len(text) <= _MAX_BYTES // 4:
-        result = kernel.wide(text, len(text), None, 0)
-    else:
+    ascii_only = text.isascii()
+    if not ascii_only and (kernel.wide is None or len(text) > _MAX_BYTES // 4):
         return None
+    # Ordinary token deltas cannot be even a partial event/data/id/retry key.
+    # Keep full framing in Mojo, without encoding an obviously unrelated delta.
+    if len(text) <= 128:
+        head = text.lstrip()
+        if not head or head[0] not in ":eEdDiIrR":
+            return False
+        if len(head) <= 5 and head in _PENDING_KEYS:
+            return True
+        if head.startswith(_FIELD_PREFIXES):
+            for line in head.splitlines():
+                if line and not line.startswith(_FIELD_PREFIXES):
+                    break
+            else:
+                return True
+    elif text[0] not in ":eEdDiIrR" and not text[0].isspace():
+        return False
+    if ascii_only:
+        result = kernel(text.encode("ascii"), len(text), None, 0)
+    else:
+        result = kernel.wide(text, len(text), None, 0)
     return bool(result) if result in (0, 1) else None
 
 
@@ -66,10 +86,18 @@ def scan(text: str) -> Iterator[tuple[int, str, str]] | None:
     capacity = _INLINE_ROWS
     rows = _SmallBuffer()
     count = kernel(payload, len(text), rows, capacity)
-    if count < 0 and len(text) > capacity:
-        capacity = min(len(text), _MAX_ROWS)
-        rows = (ctypes.c_int32 * (5 * capacity))()
-        count = kernel(payload, len(text), rows, capacity)
+    if count < 0:
+        # The last emitted slice estimates record density. It is only a hint:
+        # skewed line lengths can require another try with a larger buffer.
+        consumed = max(_INLINE_ROWS, rows[-1])
+        estimate = len(text) * _INLINE_ROWS // consumed
+        for capacity, buffer in _OverflowBuffers:
+            if capacity < estimate and capacity != _MAX_ROWS:
+                continue
+            rows = buffer()
+            count = kernel(payload, len(text), rows, capacity)
+            if count >= 0:
+                break
     if not 0 <= count <= capacity:
         return None
     records = _ROW.iter_unpack(memoryview(rows)[:5 * count])

@@ -45,6 +45,26 @@ three fresh processes each on the same checkout with a warmed test home:
 All four help/version stdout comparisons matched byte for byte before
 committing (the version string includes Git provenance).
 
+### Stream and continuation costs (v0.5 preview)
+
+Local host builds compared to v0.4.0, median of seven batches. Inputs were
+constructed outside the timed loop. These are isolated calls, not model
+throughput or UI latency. Run `.venv/bin/python -I visualbench/stream.py`
+with each matching checkout and overlay to compare on your machine.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Probe ordinary delta (leading space, Hello) | 1.77 us | 0.39 us |
+| Read one short Unicode data event | 3.72 us | 1.09 us |
+| Read one 16 KiB ASCII payload | 5.91 us | 6.17 us |
+| Exact 24,576-character overlap | 7.04 us | 1.48 us |
+| Periodic 24,576-character ASCII overlap | 364.39 us | 259.74 us |
+
+Peak Python allocations for preparing a nine-line scan (6,000 payload
+bytes per line) fell from 219,008 to 56,448 bytes. The 128-event batch
+was essentially unchanged. The portable overlay targets baseline x86-64;
+these host timings do not certify other machines.
+
 ## 2. Run the offline example
 
 From the checkout root, with no model credentials required:

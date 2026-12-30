@@ -9,7 +9,8 @@ BOUNDARY, COMMENT, EVENT, DATA, FIELD = range(5)
 
 
 def records(text: str) -> Iterator[tuple[int, str, str]]:
-    scanned = native.scan(text)
+    # For short fragments splitlines costs less than a ctypes round trip.
+    scanned = native.scan(text) if len(text) > 128 else None
     if scanned is not None:
         yield from scanned
         return

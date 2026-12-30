@@ -14,12 +14,12 @@ a standalone executable. You still need git, CPython 3.14 and the Hermes
 dependencies. The following includes the commits needed for the baseline checks.
 
 ```sh
-git clone --branch jojo-v0.4.0 --depth 7 --single-branch https://github.com/lee101/hermes-agent.git jojo
+git clone --branch jojo-v0.5.0 --depth 8 --single-branch https://github.com/lee101/hermes-agent.git jojo
 cd jojo
-release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.4.0
+release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.5.0
 archive=$(mktemp)
 curl -fL "$release/jojo-linux-x86_64.tar.gz" -o "$archive" &&
-  echo "2977474819b5591c42fb8d5225815c459daab278ce557500dbdb0ad006411524  $archive" | sha256sum -c - &&
+  echo "9dbc521bf9d9834d8fef80961a0a95bbce8736e2b1c2f55fc3f9281fb3e81e9a  $archive" | sha256sum -c - &&
   tar -xzf "$archive" && sha256sum -c SHA256SUMS
 ```
 
@@ -126,11 +126,15 @@ for the CLI, TUI, providers, permissions, tools, gateway and persistence.
   in memory instead of crossing the FFI for each phase. The continuation
   matcher filters candidates using SIMD with one byte per ASCII character
   or four per Unicode code point. It falls back to linear KMP on repetitive
-  inputs after a bounded verification budget.
+  inputs after a bounded verification budget. Full matches are checked
+  before slicing. ASCII KMP reuses encoded bytes rather than expanding
+  both strings to wide characters.
 - `agent/jojo_stream`: server-sent event framing and partial-event
   detection for ASCII and, with 32-bit wchar, Unicode. Python retains payload
-  decoding and handles unsupported or oversized inputs. Tiny Unicode events
-  can cost more to cross the native boundary than to scan in Python.
+  decoding and handles unsupported or oversized inputs. Short fragments
+  (up to 128 characters) use Python line splitting to avoid FFI overhead;
+  ambiguous probes still go through Mojo. Larger frames grow their private
+  record buffers by observed density, with a hard cap of 8,192 records.
 - `agent/jojo_compression`: compression thresholds, protected tail budgets
   and per-image size targets after HTTP 413. No image processing is done here.
 - `tools/jojo`: batched coverage, relevance and match tier calculations.

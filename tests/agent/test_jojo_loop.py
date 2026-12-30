@@ -22,6 +22,24 @@ def test_overlap_against_python(monkeypatch):
                 assert native.overlap_length(previous, pattern, 32) == expected
 
 
+def test_ascii_kmp_parity_with_legacy_and_exact_slice_boundaries(monkeypatch):
+    loaded = native.kernels()
+    if not loaded or not loaded[1].ascii:
+        pytest.skip("build turn_v1.so with the ASCII KMP specialization")
+    _, kmp, _ = loaded
+    for char in ("x", "\x00"):
+        left = char * 65538
+        right = char * 32769 + "!" + char * 32768
+        assert native.overlap_length(left, right, 32) == 32769
+        with monkeypatch.context() as patch:
+            patch.setattr(kmp, "ascii", None)
+            assert native.overlap_length(left, right, 32) == 32769
+    for body in ("a" * 32, "\x00🙃" * 16):
+        assert native.overlap_length(body, body + "extra", 32) == 32
+        assert native.overlap_length("extra" + body, body, 32) == 32
+        assert native.overlap_length(body, body, 33) is None
+
+
 def test_periodic_overlap_uses_bounded_kmp_and_supports_legacy_library(monkeypatch):
     loaded = native.kernels()
     if loaded is None or loaded[2] is None:

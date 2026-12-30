@@ -82,6 +82,28 @@ def test_unicode_sse_differential(monkeypatch):
         assert chat._parse_provider_sse_events(text) == parsed
 
 
+def test_short_probe_and_density_boundaries(monkeypatch):
+    if not native._kernel():
+        pytest.skip("build sse_v1.so")
+    samples = [
+        prefix + tail for prefix in (" ", ":", "retry:", "id:", "event:", "data:", "EVENT:")
+        for tail in ("d", "d\n", "ok\r\n\ndata: next", "ok\x1cnot a key", "x\n  \n", "x\r\nevent")
+    ]
+    for n in (127, 128, 129):
+        samples.append("data:" + "x" * (n - 6) + "\n")
+    # Long first rows followed by tiny rows require retries beyond the estimate.
+    for count in (9, 64, 65, 512, 513, 8192):
+        samples.append(("data: " + "a" * 500 + "\n") * 8 + "\n" * (count - 8))
+    for text in samples:
+        with monkeypatch.context() as patch:
+            patch.setattr(native, "_kernel", lambda: None)
+            expected = list(events.records(text))
+            probe = chat._provider_stream_text_may_be_sse(text)
+        assert native.probe(text) == probe
+        assert list(native.scan(text)) == expected
+        assert list(events.records(text)) == expected
+
+
 def test_independent_native_record_buffers():
     if native._kernel() is None:
         pytest.skip("compile agent/jojo_stream/sse.mojo first")

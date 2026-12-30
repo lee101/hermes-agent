@@ -68,14 +68,23 @@ def direct_overlap(left: Int, right: Int, n: Int, minimum: Int, width: Int) abi(
     return -1
 
 
+@export("jojo_ascii_overlap_v1")
+def ascii_overlap(left: Int, right: Int, scratch: Int, n: Int, minimum: Int) abi("C") -> Int:
+    return kmp[DType.uint8](left, right, scratch, n, minimum)
+
+
 @export("jojo_overlap_v1")
 def overlap(left: Int, right: Int, scratch: Int, n: Int, minimum: Int) abi("C") -> Int:
+    return kmp[DType.uint32](left, right, scratch, n, minimum)
+
+
+def kmp[dt: DType](left: Int, right: Int, scratch: Int, n: Int, minimum: Int) -> Int:
     if n < minimum or minimum < 1 or n > 4194304:
         return -1
     if left == 0 or right == 0 or scratch == 0:
         return -1
-    var a = Words(unsafe_from_address=left)
-    var b = Words(unsafe_from_address=right)
+    var a = Pointer[Scalar[dt], MutAnyOrigin](unsafe_from_address=left)
+    var b = Pointer[Scalar[dt], MutAnyOrigin](unsafe_from_address=right)
     var prefix = Words(unsafe_from_address=scratch)
     prefix[unsafe_offset=0] = 0
     var matched = 0
