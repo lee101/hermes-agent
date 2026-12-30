@@ -1,5 +1,6 @@
-"""Jojo's ASCII accelerators for tools.tool_search_catalog."""
+"""Jojo's catalog processing and relevance kernels."""
 comptime Bytes = Pointer[UInt8, MutAnyOrigin]
+comptime Doubles = Pointer[Float64, MutAnyOrigin]
 
 
 def upper(c: Int) -> Bool:
@@ -115,3 +116,52 @@ def collapse(src: Int, count: Int, budget: Int) abi("C") -> Int:
         if names <= budget:
             return 2 * (i + 1) + 1
     return 0
+
+
+@export("jojo_score_v1")
+def score_catalog(
+    cells: Int, weights: Int, scores: Int, rows: Int, terms: Int, flags: Int,
+    total: Float64, partial: Float64, strong: Float64,
+) abi("C") -> Int:
+    # Each row starts with its MCP policy byte. Each term byte contains
+    # field strength (0..3), exact stem, search hint, and action flags.
+    if cells == 0 or weights == 0 or scores == 0 or rows <= 0 or terms <= 0 or total <= 0:
+        return -1
+    var data = Bytes(unsafe_from_address=cells)
+    var table = Doubles(unsafe_from_address=weights)
+    var result = Doubles(unsafe_from_address=scores)
+    var anchored = (flags & 1) != 0
+    var known = (flags & 2) != 0
+    var needs_content = (flags & 4) != 0
+    for row in range(rows):
+        var pos = row * (terms + 1)
+        var policy = Int(data[unsafe_offset=pos])
+        var matched = Float64(0)
+        var relevance = Float64(0)
+        var content = False
+        var hints = 0
+        var missing = 0
+        var missing_action = False
+        for j in range(terms):
+            var code = Int(data[unsafe_offset=pos + j + 1])
+            var action = (code & 16) != 0
+            if (code & 3) == 0:
+                missing += 1
+                missing_action = missing_action or action
+                continue
+            content = content or not action
+            hints += (code >> 3) & 1
+            matched += table[unsafe_offset=8 * j]
+            relevance += table[unsafe_offset=8 * j + (code & 7)]
+        var coverage = matched / total
+        if not anchored and (coverage < partial or (needs_content and not content)):
+            data[unsafe_offset=pos] = 0
+            continue
+        var full = (coverage >= strong and known) or (hints >= 2 and missing == 1 and content)
+        if missing_action or (policy != 0 and (missing > 0 or policy == 2)):
+            full = False
+        # 0 rejects, 1 partial, 2 strong. Bit 2 adds the missing "my".
+        data[unsafe_offset=pos] = UInt8((2 if full else 1) + (4 if policy == 2 else 0))
+        result[unsafe_offset=2 * row] = coverage
+        result[unsafe_offset=2 * row + 1] = relevance
+    return rows

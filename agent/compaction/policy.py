@@ -8,6 +8,9 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from agent.jojo_compression import native
+
 # Re-exported API; in-tree callers import agent.compaction._in_place directly (its docstring says why).
 from agent.compaction._in_place import (
     IN_PLACE_DEPRECATION_WARNING,
@@ -81,6 +84,9 @@ def _parse_float(value: Any, default: float, *, lo: float | None = None, hi: flo
 
 def compute_threshold(effective: int, ratio: float) -> int:
     """Compute the token trigger threshold for an effective input window and ratio."""
+    result = native.threshold(effective, ratio, _MIN_CONTEXT, _MIN_TRIGGER_RATIO)
+    if result is not None:
+        return result
     if effective <= 1:
         return max(1, effective)
     pct = int(effective * ratio)
@@ -94,6 +100,9 @@ def compute_threshold(effective: int, ratio: float) -> int:
 def compute_tail_budget(context_length: int, threshold: int) -> int:
     """Compute the verbatim recent-rows token budget: 2.5% of the window clamped to
     ``[10_000, 25_000]``, held to 50% of *threshold* when *threshold* is positive."""
+    result = native.tail_budget(context_length, threshold, _TAIL_FLOOR, _TAIL_CAP, _MIN_SUMMARY_TOKENS)
+    if result is not None:
+        return result
     if context_length <= 0:
         return _TAIL_FLOOR
     window_term = min(_TAIL_CAP, int(context_length * 0.025))

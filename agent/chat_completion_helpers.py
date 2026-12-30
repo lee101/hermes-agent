@@ -32,6 +32,7 @@ from agent.error_classifier import (
     _extract_status_code, is_cert_verify_failure, server_forbids_retry)
 from agent.sdk_transform_bypass import bypass_chat_sdk_request_transform
 from agent.errors import EmptyStreamError
+from agent.jojo_stream import events as sse_events, native as sse_native
 from agent.chat_completion_local import _streams_llamacpp, stale_giveup
 from agent.chat_completion_headers import _chat_completion_capturing_headers
 from agent.chat_completion_stream_monitor import ProbeReceiptKey, ReceiptKey, StreamingWaitMonitor, StreamLifetimeExceeded
@@ -180,24 +181,14 @@ def _parse_provider_sse_events(text: str) -> list[dict]:
             })
         current.update(event=None, data=[], comments=[], fields={})
 
-    for raw_line in (text or "").splitlines():
-        line = raw_line.rstrip("\r")
-        if line == "":
+    for kind, field, value in sse_events.records(text or ""):
+        if kind == sse_events.BOUNDARY:
             _flush_current()
-            continue
-        if line.startswith(":"):
-            current["comments"].append(line[1:].strip())
-            continue
-
-        field, sep, value = line.partition(":")
-        if not sep:
-            current["fields"][field.strip().lower()] = ""
-            continue
-        field = field.strip().lower()
-        value = value.removeprefix(" ")
-        if field == "event":
-            current["event"] = value.strip()
-        elif field == "data":
+        elif kind == sse_events.COMMENT:
+            current["comments"].append(value)
+        elif kind == sse_events.EVENT:
+            current["event"] = value
+        elif kind == sse_events.DATA:
             current["data"].append(value)
         else:
             current["fields"][field] = value
@@ -295,6 +286,9 @@ def _payload_has_error_shape(payload: Any) -> bool:
 
 def _provider_stream_text_may_be_sse(text: str) -> bool:
     """Return True while pending text still looks like an SSE control block."""
+    native = sse_native.probe(text)
+    if native is not None:
+        return native
     stripped = (text or "").lstrip()
     if not stripped:
         return False

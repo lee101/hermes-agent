@@ -18,6 +18,8 @@ from agent.codex_responses_adapter import _summarize_user_message_for_log, extra
 from agent.error_surface import auth_kind
 from agent.fast_mode import begin_turn as begin_fast_mode_turn
 from agent.iteration_budget import allows_another_model_call
+from agent.jojo_loop import native as turn_native
+from agent.jojo_loop import policy as graph
 from agent.message_metadata import append_message, without_persistence_fields
 from agent.message_sanitization import _repair_tool_call_arguments, _sanitize_surrogates
 from agent.model_metadata import MINIMUM_CONTEXT_LENGTH, _estimate_tools_tokens_rough
@@ -269,6 +271,9 @@ def _continuation_overlap_length(previous: str, continuation: str) -> int:
     if len(previous) < _MIN_CONTINUATION_OVERLAP or len(continuation) < _MIN_CONTINUATION_OVERLAP:
         return 0
 
+    native_overlap = turn_native.overlap_length(previous, continuation, _MIN_CONTINUATION_OVERLAP)
+    if native_overlap is not None:
+        return native_overlap
     prefix_lengths = [0] * len(continuation)
     matched = 0
     for index in range(1, len(continuation)):
@@ -1559,6 +1564,57 @@ def _run_api_retry_loop(agent, s: _LoopState) -> Optional[dict[str, Any]]:
     return None
 
 
+_EVENTS = {"return": graph.RESULT, "continue": graph.REPEAT, "break": graph.STOP}
+
+
+def _drive_iterations(agent, s: _LoopState) -> tuple[bool, Any]:
+    """Drive the turn graph; Python owns effects, permissions and exception scope."""
+    advance = turn_native.transition()
+    helpers = {
+        graph.BEGIN: begin_iteration,
+        graph.PREPARE: prepare_iteration,
+        graph.OFFLOAD: route_change_offload,
+        graph.ASSEMBLE: assemble_api_request,
+        graph.PREFLIGHT: run_preflight_gate,
+        graph.ANNOUNCE: announce_api_call,
+        graph.RESTART: apply_retry_restarts,
+        graph.NORMALIZE: normalize_model_response,
+        graph.TOOLS: run_tool_round,
+        graph.TEXT: finish_text_response,
+    }
+    phase = graph.BUDGET
+    while phase != graph.FINALIZE:
+        if phase == graph.BUDGET:
+            allowed = allows_another_model_call(agent, s.api_call_count)
+            event = graph.NEXT if allowed else graph.STOP
+        elif phase == graph.REQUEST:
+            s.api_start_time, s.retry_count, s.max_retries = time.time(), 0, agent._api_max_retries
+            s._retry, s.finish_reason, s.response, s.api_kwargs = TurnRetryState(), "stop", None, None
+            s.api_request_id = agent._current_api_request_id = f"{s.turn_id}:api:{s.api_call_count}"
+            result = _run_api_retry_loop(agent, s)
+            event = graph.RESULT if result is not None else graph.NEXT
+        else:
+            try:
+                if phase == graph.ROUTE:
+                    event = graph.HAS_TOOLS if s.assistant_message.tool_calls else graph.NEXT
+                else:
+                    verdict = _run_phase(helpers[phase], agent, s)
+                    event = _EVENTS.get(getattr(verdict, "action", None), graph.NEXT)
+            except Exception as exc:
+                if phase not in (graph.NORMALIZE, graph.ROUTE, graph.TOOLS, graph.TEXT):
+                    raise
+                phase = advance(phase, graph.ERROR)
+                if phase != graph.RECOVER:
+                    raise
+                verdict = _run_phase(handle_outer_loop_error, agent, s, e=exc)
+                event = _EVENTS.get(verdict.action, graph.NEXT)
+        following = advance(phase, event)
+        if following == graph.RETURN:
+            return True, result if phase == graph.REQUEST else verdict.result
+        phase = following
+    return False, None
+
+
 def _finalize_from_state(agent: Any, s: _LoopState) -> dict[str, Any]:
     """Post-loop finalization (agent/turn_finalizer.finalize_turn) fed from the loop state."""
     return finalize_turn(agent, **{
@@ -1701,53 +1757,10 @@ def _run_conversation_turn(
     _prelude_action, _prelude_result = play_prelude(agent, s, prelude)
     if _prelude_action == "return":
         return _prelude_result
-    while _prelude_action != "break" and allows_another_model_call(agent, s.api_call_count):
-        if _run_phase(begin_iteration, agent, s).action == "break":
-            break
-        _run_phase(prepare_iteration, agent, s)
-        _run_phase(route_change_offload, agent, s)
-        _run_phase(assemble_api_request, agent, s)
-        _pg = _run_phase(run_preflight_gate, agent, s)
-        if _pg.action == "return":
-            return _pg.result
-        if _pg.action == "break":
-            break
-        if _pg.action == "continue":
-            continue
-        _run_phase(announce_api_call, agent, s)
-
-        s.api_start_time, s.retry_count, s.max_retries = time.time(), 0, agent._api_max_retries
-        s._retry, s.finish_reason, s.response, s.api_kwargs = TurnRetryState(), "stop", None, None
-        s.api_request_id = agent._current_api_request_id = f"{s.turn_id}:api:{s.api_call_count}"
-
-        early_result = _run_api_retry_loop(agent, s)
-        if early_result is not None:
+    if _prelude_action != "break":
+        returned, early_result = _drive_iterations(agent, s)
+        if returned:
             return early_result
-
-        _rs = _run_phase(apply_retry_restarts, agent, s)
-        if _rs.action == "break":
-            break
-        if _rs.action == "continue":
-            continue
-
-        try:
-            _ri = _run_phase(normalize_model_response, agent, s)
-            if _ri.action == "return":
-                return _ri.result
-            if _ri.action == "continue":
-                continue
-            _v = _run_phase(
-                run_tool_round if s.assistant_message.tool_calls else finish_text_response, agent, s
-            )
-            if _v.action == "return":
-                return _v.result
-            if _v.action == "break":
-                break
-            if _v.action == "continue":
-                continue
-        except Exception as e:
-            if _run_phase(handle_outer_loop_error, agent, s, e=e).action == "break":
-                break
 
     result = _finalize_from_state(agent, s)
     if s._compression_timeout_exhausted:

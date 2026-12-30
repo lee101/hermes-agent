@@ -38,6 +38,7 @@ from agent.image_eviction_policy import (
     latched_retire_count,
     outbound_image_retire_count,
 )
+from agent.jojo_compression import native
 from session_rules.turns import _IMAGE_PART_TYPES, drop_stale_api_content
 
 logger = logging.getLogger(__name__)
@@ -454,6 +455,13 @@ def compute_payload_image_target_bytes(
         return None
     total_img = sum(lengths)
     limit_bytes = parse_payload_limit_bytes(error_msg)
+    target = native.image_target(
+        lengths, total_img, total_serialized_bytes, limit_bytes, aggressive,
+        _MIN_413_IMAGE_BYTES, _MIN_413_PER_IMAGE_BYTES, _DEFAULT_413_TOTAL_IMAGE_BUDGET,
+        _AGGRESSIVE_413_TOTAL_IMAGE_BUDGET, _IMAGE_SHRINK_TARGET_BYTES,
+    )
+    if target is not None:
+        return target or None
     # Even a small image can push a turn over a declared body cap; only apply the small-image
     # shortcuts when removing images wouldn't bring the serialized body back below the limit.
     crosses_cap = limit_bytes is not None and total_serialized_bytes - total_img < limit_bytes <= total_serialized_bytes

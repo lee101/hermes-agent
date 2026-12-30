@@ -21,7 +21,11 @@ def _kernels():
         kernel.restype = ctypes.c_ssize_t
     collapse.argtypes = [ctypes.c_void_p, ctypes.c_ssize_t, ctypes.c_ssize_t]
     collapse.restype = ctypes.c_ssize_t
-    return words, sentence, collapse
+    score = getattr(lib, "jojo_score_v1", None)
+    if score is not None:
+        score.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_ssize_t] * 3 + [ctypes.c_double] * 3
+        score.restype = ctypes.c_ssize_t
+    return words, sentence, collapse, score
 
 
 def normalize(text: str, *, sentence: bool) -> str | None:
@@ -52,3 +56,59 @@ def collapse_plan(labels: list[str], render, budget: int) -> tuple[int, str] | N
     if code < 0 or code == 1 or code // 2 > len(labels):
         return None
     return code // 2, "names" if code % 2 else "full"
+
+
+def _score_cells(pool, terms, actions, anchored, personal):
+    stride = len(terms) + 1
+    cells = bytearray(stride * len(pool))
+    columns = [(t.stem, t.alternatives, t.stem in actions) for t in terms]
+    for i, entry in enumerate(pool):
+        base = i * stride
+        fields = entry.fields
+        if not anchored and entry.source == "mcp":
+            cells[base] = 2 if personal and {"my", "mine", "own", "your"}.isdisjoint(fields) else 1
+        for j, (stem, options, action) in enumerate(columns, 1):
+            exact = fields.get(stem, 0)
+            weight = exact
+            if action:
+                for alternative in options:
+                    weight = max(weight, fields.get(alternative, 0))
+                if weight == 1 and entry.actions and options.isdisjoint(entry.actions):
+                    weight = 0
+            cells[base + j] = weight | (4 if exact else 0) | (8 if exact == 2 else 0) | (16 if action else 0)
+    return cells
+
+
+def score_catalog(pool, terms, actions, anchored, personal, partial, strong):
+    """Batch score numeric features. None requests the original Python implementation."""
+    # Packing dominates on tiny pools. Bound both the lookup table and matrix.
+    if not terms or len(pool) < 24 or len(terms) > 1024 or (len(terms) + 1) * len(pool) > _MAX_BYTES:
+        return None
+    kernels = _kernels()
+    if not kernels or kernels[3] is None:
+        return None
+    cells = _score_cells(pool, terms, actions, anchored, personal)
+    # Pre-round the eight possible contributions per term in Python order;
+    # a fused multiply-add can otherwise break exact relevance ties.
+    table = (ctypes.c_double * (8 * len(terms)))()
+    for j, term in enumerate(terms):
+        table[8 * j] = term.weight
+        for weight in (1, 2, 3):
+            table[8 * j + weight] = term.weight * weight * 0.7
+            table[8 * j + weight + 4] = term.weight * weight
+    scores = (ctypes.c_double * (2 * len(pool)))()
+    flags = int(anchored) | (all(t.known for t in terms) << 1) | (any(t.stem not in actions for t in terms) << 2)
+    data = (ctypes.c_ubyte * len(cells)).from_buffer(cells)
+    if kernels[3](data, table, scores, len(pool), len(terms), flags,
+                  sum(t.weight for t in terms), partial, strong) != len(pool):
+        return None
+    hits = []
+    for i, entry in enumerate(pool):
+        base = i * (len(terms) + 1)
+        status = cells[base]
+        if status:
+            missing = [t.word for j, t in enumerate(terms, 1) if not cells[base + j] & 3]
+            if status & 4:
+                missing.append("my")
+            hits.append((entry, "strong" if status & 2 else "partial", tuple(missing), scores[2 * i], scores[2 * i + 1]))
+    return hits

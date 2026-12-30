@@ -287,7 +287,11 @@ def _rank(pool: list[CatalogEntry], words: set[str], anchored: bool,
     if not terms and not anchored:
         return []
     personal = "my" in words and any(t.stem in _ACTIONS["list"] for t in terms)
-    hits = [hit for entry in pool if (hit := _score(entry, terms, anchored, personal))]
+    rows = native.score_catalog(pool, terms, _ACTIONS, anchored, personal, _PARTIAL_COVERAGE, _STRONG_COVERAGE)
+    if rows is None:
+        hits = [hit for entry in pool if (hit := _score(entry, terms, anchored, personal))]
+    else:
+        hits = [Match(*row) for row in rows]
     return sorted(hits, key=lambda h: (h.tier != "strong", -h.coverage, -h.relevance, len(h.entry.name), h.entry.name))
 
 

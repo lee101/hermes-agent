@@ -54,3 +54,27 @@ def test_layout_matches_python_for_each_budget(monkeypatch):
         expected = layouts()
     assert {form for _, form in expected} == {"none", "groups", "mixed", "names", "full"}
     assert layouts() == expected
+
+
+def test_rank_matches_python_for_anchored_personal_and_unknown_terms(monkeypatch):
+    if native._kernels() is None:
+        pytest.skip("build tools/jojo/catalog_v1.so first")
+    assert native._kernels()[3] is not None
+    rng = random.Random(3329)
+    words = "list show fetch get post send delete create files issues tags tickets own publish find calendar".split()
+    entries = []
+    for i in range(80):
+        name = "_".join(rng.sample(words, 2)) + f"_{i}"
+        desc = " ".join(rng.sample(words, 4))
+        schema = {"function": {"name": name, "description": desc}}
+        entries.append(catalog.CatalogEntry(name, desc, schema, "mcp" if i % 2 else "plugin", "tasks",
+                                            search_hint=" ".join(rng.sample(words, 3))))
+    queries = [{"my", "list", "files"}, {"create", "unknown", "issues"}, {"files"}, {"fetch", "list"}]
+    queries.extend(set(rng.sample(words + ["my", "unknown"], rng.randint(1, 8))) for _ in range(80))
+    cases = [(query, anchored) for query in queries for anchored in (False, True)]
+    with monkeypatch.context() as patch:
+        patch.setattr(native, "_kernels", lambda: None)
+        expected = [catalog._rank(entries, query, anchored) for query, anchored in cases]
+    monkeypatch.setattr(catalog, "_score", lambda *args: pytest.fail("unexpected Python fallback"))
+    for (query, anchored), hits in zip(cases, expected):
+        assert catalog._rank(entries, query, anchored) == hits

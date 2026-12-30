@@ -7,6 +7,7 @@ if [ ! -x "$python" ]; then
     exit 1
 fi
 if [ "${1:-}" = "--jojo-status" ]; then
-    exec "$python" -I -c 'from tools.jojo.native import _kernels; print("Jojo catalog:", "Mojo v1" if _kernels() else "Python fallback")'
+    shift
+    exec "$python" -I "$root/scripts/jojo_native.py" "$@"
 fi
 exec "$python" -I "$root/.venv/bin/hermes" "$@"
