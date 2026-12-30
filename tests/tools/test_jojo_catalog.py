@@ -1,0 +1,56 @@
+"""Compare the optional Jojo kernels to the actual Python catalog contract."""
+import random
+import string
+
+import pytest
+
+from tools import tool_search_catalog as catalog
+from tools.jojo import native
+
+
+def test_catalog_fallback(monkeypatch):
+    monkeypatch.setattr(native, "_kernels", lambda: None)
+    assert catalog._words("parseHTTP2Server_v3") == ["parse", "http2", "server", "v3"]
+    assert catalog._first_sentence("  Use\te.g.  one!  Next. ") == "Use e.g. one!"
+    assert catalog._words("İtem Key") == ["i", "tem", "key"]
+
+
+def test_catalog_native_equivalence(monkeypatch):
+    if native._kernels() is None:
+        pytest.skip("build tools/jojo/catalog_v1.so first")
+    rng = random.Random(101)
+    samples = [
+        "parseHTTP2Server_v3", "ABCDEFg", "aB9C", "a\x00B", "A" * 8192,
+        "aB" * 4096, "e.g. i.e. etc. Last? More", "foo_etc. More",
+        "etc! More.", "etc? More.", "hello\x1f   world!\tMore",
+        "".join(map(chr, range(128))),
+    ]
+    alphabet = string.ascii_letters + string.digits + " \n_!?...\t\r\x00\x1c"
+    samples.extend("".join(rng.choices(alphabet, k=rng.randrange(1, 512))) for _ in range(1000))
+    with monkeypatch.context() as patch:
+        patch.setattr(native, "_kernels", lambda: None)
+        expected = [(catalog._words(s), catalog._first_sentence(s)) for s in samples]
+    for text, (words, sentence) in zip(samples, expected):
+        assert native.normalize(text, sentence=False) == " ".join(words)
+        assert native.normalize(text, sentence=True) == sentence
+    assert native.normalize("Kelvin", sentence=False) is None
+
+
+def test_layout_matches_python_for_each_budget(monkeypatch):
+    if native._kernels() is None:
+        pytest.skip("build tools/jojo/catalog_v1.so first")
+    monkeypatch.setattr(catalog, "hidden_declared_sources", lambda: [])
+    monkeypatch.setattr(catalog, "_classify_source", lambda name: ("mcp", name.split("__")[0]))
+    defs = [
+        {"function": {"name": f"service{i}__read_item_{j}", "description": "A long résumé for this action."}}
+        for i, size in enumerate([5, 8, 13, 13, 40]) for j in range(size)
+    ]
+
+    def layouts():
+        return [catalog.build_catalog_listing_with_form(defs, max_tokens=n) for n in range(0, 1300, 3)]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(native, "_kernels", lambda: None)
+        expected = layouts()
+    assert {form for _, form in expected} == {"none", "groups", "mixed", "names", "full"}
+    assert layouts() == expected

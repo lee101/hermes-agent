@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+python="$root/.venv/bin/python"
+if [ ! -x "$python" ]; then
+    echo "Build Jojo's Python environment first; see $root/JOJO.md" >&2
+    exit 1
+fi
+if [ "${1:-}" = "--jojo-status" ]; then
+    exec "$python" -I -c 'from tools.jojo.native import _kernels; print("Jojo catalog:", "Mojo v1" if _kernels() else "Python fallback")'
+fi
+exec "$python" -I "$root/.venv/bin/hermes" "$@"

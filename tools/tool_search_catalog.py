@@ -14,6 +14,7 @@ from typing import Any, Literal, Optional
 
 import snowballstemmer
 
+from tools.jojo import native
 from tools.mcp.models import _resolve_server_key, get_runtime_store, mcp_field
 from tools.mcp.schema import mcp_prefixed_tool_name
 
@@ -70,6 +71,10 @@ def _stem(token: str) -> str:
 
 
 def _words(text: str) -> list[str]:
+    if len(text) >= 64:
+        normalized = native.normalize(text, sentence=False)
+        if normalized is not None:
+            return normalized.split()
     return _TOKEN_RE.findall(_CAMEL.sub(" ", text).lower())
 
 
@@ -378,6 +383,10 @@ CATALOG_SUMMARY_MAX_CHARS = 80
 def _first_sentence(description: str) -> str:
     """``e.g.``/``i.e.``/``etc.`` do not end a sentence; whitespace normalization and the regex search stay
     linear-time on hostile input."""
+    if description and len(description) >= 64:
+        first = native.normalize(description, sentence=True)
+        if first is not None:
+            return first
     text = " ".join((description or "").split())
     m = _SENTENCE_END_RE.search(text)
     return text[:m.end()] if m else text
@@ -481,8 +490,21 @@ def build_catalog_listing_with_form(
             return text, mode
     # 3. Collapse the LARGEST rendered groups first (deterministic: size then label); the servers
     # left uncollapsed get their full lines back when those fit, else names-only.
+    order = sorted(groups, key=lambda lbl: (-len(render_group(lbl, "names")), lbl))
+    # Unavailable labels may shadow available blocks. Only the non-overlapping
+    # layout is additive. Keep final rendering and the token check in Python.
+    if not unavailable and isinstance(max_tokens, int):
+        budget = max_tokens * int(CHARS_PER_TOKEN) - len(header)
+        plan = native.collapse_plan(order, render_group, budget)
+        if plan is not None:
+            count, rest = plan
+            if not count:
+                return None, "none"
+            text = assemble_if_fits({g: "summary" if i < count else rest for i, g in enumerate(order)})
+            if text is not None:
+                return text, "groups" if count == len(order) else "mixed"
     summarized: set[str] = set()
-    for lbl in sorted(groups, key=lambda lbl: (-len(render_group(lbl, "names")), lbl)):
+    for lbl in order:
         summarized.add(lbl)
         for rest in ("full", "names"):
             text = assemble_if_fits({g: "summary" if g in summarized else rest for g in groups})
