@@ -1,3 +1,9 @@
+> **Jojo · native Mojo preview for Linux x86-64**
+>
+> [Install and run Jojo](JOJO.md) · [Walkthrough and visualbench](visualbench/README.md) · [Download the native overlay](https://github.com/lee101/hermes-agent/releases/tag/jojo-v0.1.0)
+>
+> This fork keeps the Hermes CLI and adds optional native kernels. The upstream install instructions below install Hermes, not this preview.
+
 <p align="center">
   <a href="https://hermesagent.com/"><img src="assets/banner.png" alt="Hermes Agent" width="100%"></a>
 </p>

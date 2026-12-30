@@ -1,0 +1,70 @@
+{
+  "base": "a3c846e88d970f95681a106d940b61f36d0730fe",
+  "hermes_sha256": "6e1adae1e73ce67121d4ec380a5b66b8fb84f02dd8004b3a9988c39660139417",
+  "commands": [
+    {
+      "args": [
+        "--help"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "chat",
+        "--help"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "tools",
+        "--help"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "gateway",
+        "--help"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "--jojo-invalid-option"
+      ],
+      "exit": 2
+    }
+  ],
+  "native": [
+    "Jojo turn graph and overlap: Mojo v1",
+    "Jojo provider SSE: Mojo v1",
+    "Jojo compaction budgets: Mojo v1",
+    "Jojo catalog: Mojo v1",
+    "Jojo catalog scoring: Mojo v1"
+  ],
+  "task": {
+    "question": "Read release.txt. Which channel and build are listed?",
+    "file": "channel=canary\nbuild=417\n",
+    "answer": "Channel: canary. Build: 417.",
+    "exit": 0,
+    "usage": {
+      "model": "jojo-fixture",
+      "api_calls": 2,
+      "input_tokens": 80,
+      "output_tokens": 20,
+      "completed": true
+    }
+  },
+  "upstream": {
+    "revision": "a3c846e88d970f95681a106d940b61f36d0730fe",
+    "commands_except_version": true,
+    "file_task": true
+  }
+}

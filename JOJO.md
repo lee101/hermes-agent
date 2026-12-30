@@ -7,6 +7,22 @@ separate Hermes profile if you want isolated sessions. This is a hybrid, not
 a standalone Mojo executable. The CLI, provider connections, effectful phase
 handlers, tool execution, permissions, persistence and gateway still use Python.
 
+## Install the Linux x86-64 preview
+
+Use a fresh directory. The archive is an overlay for this revision, **not**
+a standalone executable. You still need git, CPython 3.14 and the Hermes
+dependencies. The following fetches only the release and its three ancestors.
+
+```sh
+git clone --branch jojo-v0.1.0 --depth 4 --single-branch https://github.com/lee101/hermes-agent.git jojo
+cd jojo
+release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.1.0
+archive=$(mktemp)
+curl -fL "$release/jojo-linux-x86_64.tar.gz" -o "$archive" &&
+  echo "ac67be1918ee5aead7636216f02b67f79fb1b3eed7e59bfc57ca69fefaa7e6dd  $archive" | sha256sum -c - &&
+  tar -xzf "$archive" && sha256sum -c SHA256SUMS
+```
+
 ## Run from this checkout
 
 Use a trusted checkout and CPython 3.14. For a fresh environment only:
@@ -17,8 +33,16 @@ python3.14 -m pm.build_env --source . --out .venv --python "$(command -v python3
 ./jojo --jojo-status
 ```
 
-The launcher preserves your working directory. Native libraries are optional.
-On Linux with Mojo available (tested with 1.1.0.dev2026081105), build it
+Run `./jojo` for an interactive session or `./jojo --help` for commands.
+Except for the reserved `--jojo-status` switch, Jojo replaces its process with
+the exact installed `.venv/bin/hermes` command, preserving arguments, working
+directory and exit status. Both entry points in this checkout can use the
+extensions. The repository's original `hermes` launcher is also unchanged.
+See the [file-reading walkthrough](visualbench/README.md) for an offline example.
+
+### Optional source build instead of the overlay
+
+On Linux with Mojo available (tested with 1.1.0.dev2026081105), build
 offline from the checkout before starting a new agent:
 
 ```sh
@@ -26,6 +50,13 @@ offline from the checkout before starting a new agent:
 ./jojo --jojo-status --require-native
 ./jojo --help
 ```
+
+To reproduce the portable archive instead of a host build, put Mojo,
+patchelf and GNU binutils on PATH and use
+`.venv/bin/python -I scripts/jojo_native.py --package /tmp/jojo-linux-x86_64.tar.gz`.
+The packager targets baseline x86-64, strips local loader paths and rejects
+external ELF dependencies. Two runs on the build host produced identical
+bytes; other toolchains may produce different bytes.
 
 Do not install untrusted shared libraries. No turn runs a compiler or downloads
 code. The builder compiles serially and stages all four libraries before

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$(realpath -- "$0")")" && pwd)
 python="$root/.venv/bin/python"
 if [ ! -x "$python" ]; then
     echo "Build Jojo's Python environment first; see $root/JOJO.md" >&2
@@ -10,4 +10,4 @@ if [ "${1:-}" = "--jojo-status" ]; then
     shift
     exec "$python" -I "$root/scripts/jojo_native.py" "$@"
 fi
-exec "$python" -I "$root/.venv/bin/hermes" "$@"
+exec "$root/.venv/bin/hermes" "$@"
