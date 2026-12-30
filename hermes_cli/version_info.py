@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import threading
 import tomllib
@@ -318,9 +319,16 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
         f_head = pool.submit(_run_git, repo_dir, "log", "--no-show-signature", "-1", "--abbrev=7", "--format=%H%n%h%n%ct", "HEAD")
         f_branch = pool.submit(_run_git, repo_dir, "branch", "--show-current")
         f_dirty = pool.submit(_dirty_probe)
-        f_tags = pool.submit(_run_git, repo_dir, "tag", "--list", "v[0-9]*")
-        f_nearest = pool.submit(_run_git, repo_dir, *_NEAREST_RELEASE_DESCRIBE)
-        release = _merged_release(repo_dir, f_tags.result(), f_nearest.result())
+        # A successful empty tag inventory is different from a failed probe.
+        # Without matching tags, describe and tag --merged can each walk the
+        # entire history to prove something the inventory already tells us.
+        inventory = _git(repo_dir, "tag", "--list", "v[0-9]*")
+        tags = inventory.stdout if inventory is not None and inventory.returncode == 0 else None
+        release = None
+        if tags is None or _stable_releases(tags):
+            release = _merged_release(repo_dir, tags, _run_git(repo_dir, *_NEAREST_RELEASE_DESCRIBE))
+        if not release and (tags is None or re.search(r"^v2[0-9]{3}\.", tags, re.MULTILINE)):
+            release = _calver_release_version(repo_dir)
         head_lines = (f_head.result() or "").splitlines()
         branch = f_branch.result()
         dirty = f_dirty.result()
@@ -330,7 +338,7 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
     commit_date_raw = head_lines[2] if len(head_lines) >= 3 else None
     commit_date: int | None = int(commit_date_raw) if commit_date_raw and commit_date_raw.isdigit() else None
 
-    base_version, distance = release or _calver_release_version(repo_dir) or ("unknown", None)
+    base_version, distance = release or ("unknown", None)
     if base_version == "unknown" and short_commit:
         display_version = f"git.{short_commit}{'.dirty' if dirty else ''}"
     else:

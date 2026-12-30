@@ -21,6 +21,7 @@ DEFERRED_MODULES = (
     "hermes_cli.fallback_cmd",
     "hermes_cli.migrate",
     "agent.lsp.manager",
+    "terminal_backends.environment",
 )
 
 
@@ -47,12 +48,34 @@ def test_build_cli_parser_defers_heavy_subcommand_modules():
         "parser, _ = _build_cli_parser()",
         f"loaded = [m for m in {DEFERRED_MODULES!r} if m in sys.modules]",
         "assert not loaded, f'eagerly imported: {loaded}'",
+        "from terminal_backends import BaseEnvironment",
+        "from terminal_backends.environment import BaseEnvironment as implementation",
+        "assert BaseEnvironment is implementation",
         "for argv in (['bundles', 'list'], ['moa', 'list'], ['fallback', 'list'], "
         "['connectors', 'list'], ['migrate', 'xai'], ['kanban', 'list'], ['lsp', 'status']):",
         "    ns = parser.parse_args(argv)",
         "    assert callable(getattr(ns, 'func', None)), argv",
     ])
     _run_probe(probe)
+
+
+def test_tui_dispatch_uses_chat_parser_and_keeps_startup_hooks():
+    _run_probe("""
+import sys
+sys.argv = ["hermes", "--tui"]
+from hermes_cli import main as cli
+events = []
+build = cli._build_cli_parser
+def record(**kwargs):
+    events.append(kwargs.get("only_command"))
+    return build(**kwargs)
+cli._build_cli_parser = cli._DEFAULT_BUILD_CLI_PARSER = record
+cli._prepare_agent_startup = lambda args: events.append("startup")
+cli.cmd_chat = lambda args: events.append((args.command, args.tui))
+cli.main()
+assert events == ["chat", "startup", (None, True)], events
+assert "terminal_backends.environment" not in sys.modules
+""")
 
 
 def test_single_subcommand_parser_only_imports_target_subcommand():

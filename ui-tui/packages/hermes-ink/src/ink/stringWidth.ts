@@ -8,6 +8,31 @@ import { lruEvict } from './lru.js'
 
 const EMOJI_REGEX = emojiRegex()
 
+const NON_PRINTABLE_ASCII = /[^\x20-\x7e]/
+
+// A negative result asks for the ANSI/Unicode path.
+function asciiWidth(str: string): number {
+  if (!NON_PRINTABLE_ASCII.test(str)) {
+    return str.length
+  }
+
+  let width = str.length
+
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i)
+
+    if (code >= 127 || code === 0x1b) {
+      return -1
+    }
+
+    if (code < 32) {
+      width--
+    }
+  }
+
+  return width
+}
+
 /**
  * Fallback JavaScript implementation of stringWidth when Bun.stringWidth is not available.
  *
@@ -25,41 +50,14 @@ function stringWidthJavaScript(str: string): number {
     return 0
   }
 
-  // Fast path: pure ASCII string (no ANSI codes, no wide chars)
-  let isPureAscii = true
-
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i)
-
-    // Check for non-ASCII or ANSI escape (0x1b)
-    if (code >= 127 || code === 0x1b) {
-      isPureAscii = false
-
-      break
-    }
-  }
-
-  if (isPureAscii) {
-    // Count printable characters (exclude control chars)
-    let width = 0
-
-    for (let i = 0; i < str.length; i++) {
-      const code = str.charCodeAt(i)
-
-      if (code > 0x1f) {
-        width++
-      }
-    }
-
-    return width
-  }
-
   // Strip ANSI if escape character is present
   if (str.includes('\x1b')) {
     str = stripAnsi(str)
 
-    if (str.length === 0) {
-      return 0
+    const width = asciiWidth(str)
+
+    if (width >= 0) {
+      return width
     }
   }
 
@@ -282,32 +280,29 @@ const rawStringWidth: (str: string) => number = bunStringWidth
 // runtime during scroll. Cache is global (vs per-frame) since the same
 // strings recur across frames in a stable transcript.
 //
-// Pure-ASCII short-strings (the >90% common case) skip the cache: the inline
-// loop in stringWidthJavaScript is already faster than a Map.get for them.
+// Pure-ASCII short strings skip the cache: scanning is cheaper than a Map.get.
 const widthCache = new Map<string, number>()
 const WIDTH_CACHE_LIMIT = 8192
+const SHORT_STRING_LIMIT = 64
 
 export const stringWidth: (str: string) => number = str => {
   if (!str) {
     return 0
   }
 
-  // ASCII fast-path detection — for short ASCII, skip the cache.
-  if (str.length <= 64) {
-    let asciiOnly = true
+  if (str.length === 1) {
+    const code = str.charCodeAt(0)
 
-    for (let i = 0; i < str.length; i++) {
-      const code = str.charCodeAt(i)
-
-      if (code >= 127 || code === 0x1b) {
-        asciiOnly = false
-
-        break
-      }
+    if (code >= 32 && code < 127) {
+      return 1
     }
+  }
 
-    if (asciiOnly) {
-      return rawStringWidth(str)
+  if (str.length <= SHORT_STRING_LIMIT) {
+    const width = asciiWidth(str)
+
+    if (width >= 0) {
+      return bunStringWidth ? rawStringWidth(str) : width
     }
   }
 
@@ -321,7 +316,8 @@ export const stringWidth: (str: string) => number = str => {
     return cached
   }
 
-  const w = rawStringWidth(str)
+  const ascii = str.length > SHORT_STRING_LIMIT && !bunStringWidth ? asciiWidth(str) : -1
+  const w = ascii >= 0 ? ascii : rawStringWidth(str)
 
   if (widthCache.size >= WIDTH_CACHE_LIMIT) {
     widthCache.delete(widthCache.keys().next().value!)

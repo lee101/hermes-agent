@@ -16,9 +16,32 @@ is not a new model or a standalone replacement for Python.
 ./jojo chat --help
 ```
 
-Expect five Mojo checks: turn graph and overlap, provider SSE, compaction
-budgets, catalog, and catalog scoring. Status checks library availability,
+Expect six Mojo checks: turn graph and overlap, provider SSE, compaction
+budgets, terminal cells, catalog, and catalog scoring. The captures above
+predate the terminal scanner. Status checks library availability,
 not dispatch on every task. The help banner still says **hermes**.
+
+### Startup measurements
+
+Run `.venv/bin/python visualbench/boot.py --runs 3` for fresh subprocesses
+with an isolated home. The dispatch probes replace the chat handler, not
+the parser or startup hooks. They do **not** measure first frame or model
+latency. Git history, filesystem caches and host load affect the results.
+
+Local medians in seconds before (cc211c2786) and after the startup changes,
+three fresh processes each on the same checkout with a warmed test home:
+
+| Probe | Before | After |
+| --- | ---: | ---: |
+| TUI dispatch | 1.769 | 0.633 |
+| Classic dispatch | 0.690 | 0.621 |
+| Help | 1.877 | 1.265 |
+| Chat help | 0.725 | 0.700 |
+| TUI help | 1.842 | 1.314 |
+| Version | 5.138 | 3.505 |
+
+All four help/version stdout comparisons matched byte for byte before
+committing (the version string includes Git provenance).
 
 ## 2. Run the offline example
 

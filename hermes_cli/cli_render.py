@@ -16,6 +16,7 @@ import textwrap
 import threading
 import time
 from contextlib import contextmanager, suppress
+from importlib import import_module
 from agent.i18n import t
 from agent.think_scrubber import THINK_TAG_NAMES
 from hermes_cli.banner import format_banner_version_label
@@ -589,10 +590,23 @@ def _terminal_reflows() -> bool | None:
     return None
 
 
+@functools.lru_cache(maxsize=1)
+def _native_width():
+    # Keep ctypes and dynamic library resolution out of CLI startup.
+    return import_module("hermes_cli.jojo_ui.native").width
+
+
 def _line_rows(line: str, columns: int) -> int:
     """Rows ``line`` fills when the terminal soft-wraps it at ``columns``."""
-    from prompt_toolkit.formatted_text import ANSI, fragment_list_width, to_formatted_text
-    width = fragment_list_width(to_formatted_text(ANSI(line)))
+    width = None
+    if line.isascii():
+        if len(line) < 128 and line.isprintable():
+            width = len(line)
+        else:
+            width = _native_width()(line, 1)
+    if width is None:
+        from prompt_toolkit.formatted_text import ANSI, fragment_list_width, to_formatted_text
+        width = fragment_list_width(to_formatted_text(ANSI(line)))
     return max(1, -(-width // columns)) if columns and columns > 0 else 1
 
 
@@ -988,12 +1002,16 @@ def _panel_box_width(title: str, content_lines: list[str], min_width: int = 46, 
 
 def _cells(text: str) -> int:
     """Terminal cells ``text`` takes: a CJK or emoji character is two, a combining mark none."""
+    if text.isascii() and text.isprintable():
+        return len(text)
     from prompt_toolkit.utils import get_cwidth
     return get_cwidth(text)
 
 
 def _clip_cells(text: str, limit: int) -> str:
     """``text`` cut to ``limit`` terminal cells, ending in ``…`` when cut."""
+    if text.isascii() and text.isprintable():
+        return text if len(text) <= limit else text[:max(0, limit - 1)] + "…"
     if _cells(text) <= limit:
         return text
     out, used = [], 0
@@ -1029,6 +1047,16 @@ def _wrap_cells(part: str, width: int, indent: str, keep_ws: bool) -> list[str]:
     return [*rows, row] if row.strip() or not rows else rows
 
 
+def _needs_cell_wrap(part: str) -> bool:
+    if part.isascii():
+        if len(part) < 128:
+            if part.isprintable():
+                return False
+        elif _native_width()(part, 2) is not None:
+            return False
+    return any(_cells(ch) > 1 if ch.isspace() else _cells(ch) != 1 for ch in part)
+
+
 def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep_ws: bool = False,
                      break_long_words: bool = False) -> list[str]:
     """Wrap panel text to ``width`` terminal cells; ``keep_ws`` preserves whitespace (command/detail
@@ -1043,7 +1071,7 @@ def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep
         # Wide characters, wide spaces (U+3000) included, take the cell path. Other whitespace never
         # does: get_cwidth counts \n and \t as 0, which would send plain ASCII there and keep a raw
         # newline inside the row.
-        if any(_cells(ch) > 1 if ch.isspace() else _cells(ch) != 1 for ch in part):
+        if _needs_cell_wrap(part):
             if not keep_ws:
                 part = " ".join(part.split())  # textwrap's whitespace collapse
             rows.extend(_wrap_cells(part, width, subsequent_indent, keep_ws) or [""])

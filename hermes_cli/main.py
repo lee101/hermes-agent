@@ -3094,6 +3094,10 @@ def main():
         return
 
     only_cmd = _single_subcommand_target(sys.argv[1:])
+    # These exact TUI launches need the normal startup/consent path below,
+    # but never the other subparsers. Keep ambiguous argv and help unchanged.
+    if sys.argv[1:] in ([], ["--tui"], ["--native"], ["--tui-native"]) and _wants_tui_early():
+        only_cmd = "chat"
     if only_cmd is not None and _build_cli_parser is _DEFAULT_BUILD_CLI_PARSER:
         parser, subparsers = _build_cli_parser(only_command=only_cmd)
     else:

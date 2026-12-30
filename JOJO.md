@@ -14,12 +14,12 @@ a standalone executable. You still need git, CPython 3.14 and the Hermes
 dependencies. The following includes the commits needed for the baseline checks.
 
 ```sh
-git clone --branch jojo-v0.2.0 --depth 5 --single-branch https://github.com/lee101/hermes-agent.git jojo
+git clone --branch jojo-v0.3.0 --depth 6 --single-branch https://github.com/lee101/hermes-agent.git jojo
 cd jojo
-release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.2.0
+release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.3.0
 archive=$(mktemp)
 curl -fL "$release/jojo-linux-x86_64.tar.gz" -o "$archive" &&
-  echo "a077fb48d1dd897c21071a561d21ab6c9114ea1df0dbbeec320bd1b618d8087e  $archive" | sha256sum -c - &&
+  echo "fd5f219e9eed4501816c9e0b45c5ee63cb6943c0fe6a385c262388378455bbcc  $archive" | sha256sum -c - &&
   tar -xzf "$archive" && sha256sum -c SHA256SUMS
 ```
 
@@ -59,7 +59,7 @@ external ELF dependencies. Two runs on the build host produced identical
 bytes; other toolchains may produce different bytes.
 
 Do not install untrusted shared libraries. No turn runs a compiler or downloads
-code. The builder compiles serially and stages all four libraries before
+code. The builder compiles serially and stages all five libraries before
 replacing any installed file. Restart to pick up replacements. Move a library
 out of its directory and restart to disable it. Status reports available
 kernels, not how often a request used them.
@@ -74,7 +74,9 @@ With the Mojo compiler on PATH, run the comparison in a trusted git checkout:
 
 This compiles the pinned v0.1.0 source and the current code with the same
 host compiler. It measures Python-to-native calls, not model throughput.
-For the catalog and SSE scanners it tries 8, 16, 32 and 64 byte SIMD widths,
+The new terminal scanner has no v0.1 counterpart, so its reference is the
+current kernel compiled with WIDTH=1. For catalog, SSE and terminal scans
+the tuner tries 8, 16, 32 and 64 byte SIMD widths,
 checks outputs at block boundaries, then compares medians in shuffled order.
 A candidate needs a 5% improvement in geometric mean time versus the current
 default and cannot slow any measured case by more than 20%.
@@ -85,6 +87,12 @@ Host-tuned libraries are not portable. Use the release overlay for deployment.
 See [benchmark results and limitations](visualbench/README.md#native-cpu-benchmarks).
 
 ## Port boundary
+
+- `hermes_cli/jojo_ui`: classic terminal row counts and panel wrapping.
+  Short printable ASCII avoids an FFI call. Mojo scans longer ASCII and
+  simple SGR colors; Unicode, unsupported controls and oversized inputs
+  retain prompt_toolkit semantics. The separate Ink TUI uses a TypeScript
+  fast path, not this library. Rebuild the TUI to update an existing bundle.
 
 - `agent/jojo_loop`: Mojo selects the next turn phase from the prior phase
   and its outcome. The host retains budget checks, the inner provider retry
@@ -123,7 +131,8 @@ HERMES_PYTHON="$PWD/.venv/bin/python" scripts/run_tests.sh -j 1 \
   tests/tools/test_tool_search.py tests/tools/test_tool_search_listing_layout.py \
   tests/tools/test_tool_search_multiquery.py tests/tools/test_deferral_fixes.py \
   tests/tools/test_jojo_catalog.py tests/agent/test_jojo_loop.py \
-  tests/agent/test_jojo_stream.py tests/agent/test_jojo_compression.py
+  tests/agent/test_jojo_stream.py tests/agent/test_jojo_compression.py \
+  tests/hermes_cli/test_jojo_ui.py tests/hermes_cli/test_cli_parser_lazy_imports.py
 ```
 
 Check `./jojo --jojo-status --require-native` first: native comparisons skip

@@ -14,10 +14,19 @@ from pathlib import Path
 from jojo_native import ROOT, TARGETS, compile_library
 
 BASE = "a04a9ab778dd827fb613d241ab551402af78809b"
-KNOBS = {"catalog_v1.so": "WORD_WIDTH", "sse_v1.so": "WIDTH"}
+KNOBS = {"catalog_v1.so": "WORD_WIDTH", "sse_v1.so": "WIDTH", "cells_v1.so": "WIDTH"}
 
 
 def workloads(name):
+    if name == "cells_v1.so":
+        plain = "text " * 512
+        colored = "\x1b[38;5;42m" + "x" * 89 + "\x1b[0m"
+        panel = "item\tvalue " * 48
+        return {
+            "cells/plain": lambda m: m.width(plain),
+            "cells/ansi": lambda m: m.width(colored, 1),
+            "cells/panel": lambda m: m.width(panel, 2),
+        }
     if name == "catalog_v1.so":
         prose = "search all files in a workspace and return matching results " * 96
         mixed = "loadHTTPServer2Data.id next_page? " * 96
@@ -66,11 +75,13 @@ def variant(target, parts, scratch, label):
 
     def read(name):
         rel = dest.parent / name
-        if label == "base":
+        if label == "base" and dest.name != "cells_v1.so":
             return subprocess.check_output(["git", "show", f"{BASE}:{rel}"], cwd=ROOT, text=True)
         return (ROOT / rel).read_text()
 
     code = "\n".join(read(part) for part in parts)
+    if label == "base" and dest.name == "cells_v1.so":
+        label = "1"  # No terminal scanner in v0.1; compare with scalar lanes.
     if label.isdecimal():
         key = KNOBS[dest.name]
         code, changed = re.subn(rf"^comptime {key} = .+$", f"comptime {key} = {label}", code, flags=re.MULTILINE)
@@ -91,6 +102,13 @@ def check_boundaries(name, variants):
         if name == "sse_v1.so":
             text = "data: " + ("x" * n) + "\r\n\nevent: done\n"
             outputs = [(m.probe(text), list(m.scan(text))) for _, m in variants.values()]
+        elif name == "cells_v1.so":
+            text = "x" * n
+            outputs = [(n, n + 1, n, None)] + [
+                (m.width(text), m.width(text + "\x1b[31m!", 1),
+                 m.width(text + "\t", 2), m.width(text + "\x1b[", 1))
+                for _, m in variants.values()
+            ]
         elif name == "catalog_v1.so":
             text = ("a" * n) + "  parseHTTP2Server_v3. Next\tstep"
             outputs = [(m.normalize(text, sentence=False), m.normalize(text, sentence=True))
@@ -154,6 +172,7 @@ def main():
     if args.install and not args.tune:
         parser.error("--install requires --tune")
     results = {"base": BASE, "mojo": subprocess.check_output(["mojo", "--version"], text=True).strip(),
+               "base_overrides": {"cells_v1.so": "current source, WIDTH=1"},
                "median_ns": {}, "python_peak_bytes": {}, "selected": {}}
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".jojo-build-") as scratch:
         ready = []

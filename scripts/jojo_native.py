@@ -13,10 +13,12 @@ from pathlib import Path
 from agent.jojo_compression import native as compression
 from agent.jojo_loop import native as turn
 from agent.jojo_stream import native as stream
+from hermes_cli.jojo_ui import native as ui
 from tools.jojo import native as catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+    "hermes_cli/jojo_ui/cells_v1.so": ("cells.mojo",),
     "agent/jojo_loop/turn_v1.so": ("overlap.mojo", "policy.mojo"),
     "agent/jojo_stream/sse_v1.so": ("sse.mojo",),
     "agent/jojo_compression/budgets_v1.so": ("budgets.mojo",),
@@ -103,6 +105,7 @@ def main():
         "turn graph and overlap": turn.kernels() is not None,
         "provider SSE": stream._kernel() is not None,
         "compaction budgets": compression.available(),
+        "terminal cells": ui.available(),
         "catalog": kernels is not None,
         "catalog scoring": kernels is not None and kernels[3] is not None,
     }
