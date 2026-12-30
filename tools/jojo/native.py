@@ -26,7 +26,23 @@ def _kernels():
     if score is not None:
         score.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_ssize_t] * 3 + [ctypes.c_double] * 3
         score.restype = ctypes.c_ssize_t
-    return words, sentence, collapse, score
+    stem = getattr(lib, "jojo_english_v1", None)
+    if stem is not None:
+        stem.argtypes = [ctypes.c_void_p, ctypes.c_ssize_t]
+        stem.restype = ctypes.c_ssize_t
+    return words, sentence, collapse, score, stem
+
+
+def english(token: str) -> str | None:
+    if not token or len(token) > _MAX_BYTES or not token.isascii():
+        return None
+    kernels = _kernels()
+    if not kernels or kernels[4] is None:
+        return None
+    buf = _SmallOutput() if len(token) <= 512 else (ctypes.c_char * len(token))()
+    buf.value = token.encode("ascii")
+    size = kernels[4](buf, len(token))
+    return buf[:size].decode("ascii") if 0 < size <= len(token) else None
 
 
 def normalize(text: str, *, sentence: bool) -> str | None:

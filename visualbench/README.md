@@ -16,8 +16,10 @@ is not a new model or a standalone replacement for Python.
 ./jojo chat --help
 ```
 
-Expect six Mojo checks: turn graph and overlap, provider SSE, compaction
-budgets, terminal cells, catalog, and catalog scoring. The captures above
+Expect eight Mojo checks: turn graph and overlap, provider SSE, Unicode SSE,
+compaction budgets, terminal cells, catalog, catalog scoring and English
+stemming. See the [migration audit](../JOJO.md#migration-audit) for the
+remaining runtime dependencies. The captures above
 predate the terminal scanner. Status checks library availability,
 not dispatch on every task. The help banner still says **hermes**.
 

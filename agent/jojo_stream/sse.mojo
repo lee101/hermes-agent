@@ -1,23 +1,28 @@
-"""SSE framing for ASCII chat-completion deltas and provider error bodies."""
+"""SSE framing with one lane per code point, including Unicode line breaks."""
 from std.sys import simd_width_of
 
 comptime Bytes = Pointer[UInt8, MutAnyOrigin]
+comptime Words = Pointer[UInt32, MutAnyOrigin]
 comptime Rows = Pointer[Int32, MutAnyOrigin]
 comptime WIDTH = simd_width_of[DType.uint8]()
 
 
 @always_inline
 def space(c: Int) -> Bool:
-    return 9 <= c <= 13 or 28 <= c <= 32
+    return (
+        9 <= c <= 13 or 28 <= c <= 32 or c == 0x85 or c == 0xA0
+        or c == 0x1680 or 0x2000 <= c <= 0x200A or c == 0x2028
+        or c == 0x2029 or c == 0x202F or c == 0x205F or c == 0x3000
+    )
 
 
 @always_inline
 def newline(c: Int) -> Bool:
-    return 10 <= c <= 13 or 28 <= c <= 30
+    return 10 <= c <= 13 or 28 <= c <= 30 or c == 0x85 or 0x2028 <= c <= 0x2029
 
 
 @always_inline
-def left(data: Bytes, start: Int, stop: Int) -> Int:
+def left[dt: DType](data: Pointer[Scalar[dt], MutAnyOrigin], start: Int, stop: Int) -> Int:
     var i = start
     while i < stop and space(Int(data[unsafe_offset=i])):
         i += 1
@@ -25,14 +30,14 @@ def left(data: Bytes, start: Int, stop: Int) -> Int:
 
 
 @always_inline
-def right(data: Bytes, start: Int, stop: Int) -> Int:
+def right[dt: DType](data: Pointer[Scalar[dt], MutAnyOrigin], start: Int, stop: Int) -> Int:
     var i = stop
     while i > start and space(Int(data[unsafe_offset=i - 1])):
         i -= 1
     return i
 
 
-def field(data: Bytes, start: Int, stop: Int, partial: Bool) -> Int:
+def field[dt: DType](data: Pointer[Scalar[dt], MutAnyOrigin], start: Int, stop: Int, partial: Bool) -> Int:
     # Match folded ASCII names as packed big-endian bytes. A partial final
     # field may be a prefix, even if the provider has already sent a colon.
     var n = stop - start
@@ -41,6 +46,8 @@ def field(data: Bytes, start: Int, stop: Int, partial: Bool) -> Int:
     var key = 0
     for i in range(start, stop):
         var c = Int(data[unsafe_offset=i])
+        if c > 127:
+            return 0
         if 65 <= c <= 90:
             c += 32
         key = (key << 8) + c
@@ -72,7 +79,29 @@ def scan(src: Int, n: Int, dst: Int, capacity: Int) abi("C") -> Int:
     return scan_lines[False](Bytes(unsafe_from_address=src), n, dst, capacity)
 
 
-def scan_lines[probe: Bool](data: Bytes, n: Int, dst: Int, capacity: Int) -> Int:
+@export("jojo_sse_wide_v1")
+def scan_wide(src: Int, n: Int, dst: Int, capacity: Int) abi("C") -> Int:
+    if src == 0 or n < 0 or n > 262144 or capacity < 0:
+        return -1
+    if dst == 0:
+        return scan_lines[True](Words(unsafe_from_address=src), n, dst, capacity)
+    return scan_lines[False](Words(unsafe_from_address=src), n, dst, capacity)
+
+
+@always_inline
+def delimiter[key: Bool, dt: DType, w: Int](block: SIMD[dt, w]) -> Bool:
+    var hit = block.le(Scalar[dt](30))
+    comptime if key:
+        hit = hit | block.eq(Scalar[dt](58))
+    comptime if dt == DType.uint32:
+        hit = hit | block.eq(0x85) | block.eq(0x2028) | block.eq(0x2029)
+    return hit.reduce_or()
+
+
+def scan_lines[probe: Bool, dt: DType](
+    data: Pointer[Scalar[dt], MutAnyOrigin], n: Int, dst: Int, capacity: Int
+) -> Int:
+    comptime W = WIDTH if dt == DType.uint8 else simd_width_of[dt]()
     var i = left(data, 0, n) if probe else 0
     var count = 0
     var seen = False
@@ -86,13 +115,12 @@ def scan_lines[probe: Bool](data: Bytes, n: Int, dst: Int, capacity: Int) -> Int
             if byte == 58:
                 colon = i
                 i += 1
-                # Additional colons in JSON are ordinary payload. All ASCII
-                # splitlines separators are <= 30; scan the tail exactly.
-                while i + WIDTH <= n:
-                    var block = data.unsafe_load[width=WIDTH, alignment=1](i)
-                    if block.le(UInt8(30)).reduce_or():
+                # Additional colons in JSON are ordinary payload.
+                while i + W <= n:
+                    var block = data.unsafe_load[width=W, alignment=1](i)
+                    if delimiter[False](block):
                         break
-                    i += WIDTH
+                    i += W
                 while i < n and not newline(Int(data[unsafe_offset=i])):
                     i += 1
                 break
@@ -100,11 +128,11 @@ def scan_lines[probe: Bool](data: Bytes, n: Int, dst: Int, capacity: Int) -> Int
             # The standard fields are <= 5 bytes. For plain model output
             # or long extension keys, look for either delimiter in parallel.
             if i == start + 8:
-                while i + WIDTH <= n:
-                    var key_block = data.unsafe_load[width=WIDTH, alignment=1](i)
-                    if (key_block.le(UInt8(30)) | key_block.eq(UInt8(58))).reduce_or():
+                while i + W <= n:
+                    var key_block = data.unsafe_load[width=W, alignment=1](i)
+                    if delimiter[True](key_block):
                         break
-                    i += WIDTH
+                    i += W
         var stop = i
         if i < n:
             var cr = data[unsafe_offset=i] == 13

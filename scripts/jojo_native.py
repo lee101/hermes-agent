@@ -18,11 +18,11 @@ from tools.jojo import native as catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "hermes_cli/jojo_ui/cells_v1.so": ("cells.mojo",),
+    "hermes_cli/jojo_ui/cells_v1.so": ("cells.mojo", "wrap.mojo"),
     "agent/jojo_loop/turn_v1.so": ("overlap.mojo", "policy.mojo"),
     "agent/jojo_stream/sse_v1.so": ("sse.mojo",),
     "agent/jojo_compression/budgets_v1.so": ("budgets.mojo",),
-    "tools/jojo/catalog_v1.so": ("catalog.mojo",),
+    "tools/jojo/catalog_v1.so": ("catalog.mojo", "english.mojo"),
 }
 
 
@@ -53,7 +53,9 @@ def compile_library(target, parts, scratch, *, portable, code=None):
 
 def package(output: Path):
     """Build a reproducible Linux x86-64 overlay, never replacing the running libraries."""
-    files = {name: (ROOT / name).read_bytes() for name in ("jojo", "hermes", "LICENSE")}
+    files = {name: (ROOT / name).read_bytes() for name in (
+        "jojo", "hermes", "LICENSE", "tools/jojo/SNOWBALL-LICENSE"
+    )}
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         for name, parts in TARGETS.items():
             files[name] = compile_library(name, parts, Path(scratch), portable=True).read_bytes()
@@ -104,10 +106,12 @@ def main():
     checks = {
         "turn graph and overlap": turn.kernels() is not None,
         "provider SSE": stream._kernel() is not None,
+        "Unicode SSE": stream._kernel() is not None and stream._kernel().wide is not None,
         "compaction budgets": compression.available(),
         "terminal cells": ui.available(),
         "catalog": kernels is not None,
         "catalog scoring": kernels is not None and kernels[3] is not None,
+        "English stemming": kernels is not None and kernels[4] is not None,
     }
     for name, ready in checks.items():
         print(f"Jojo {name}: {'Mojo v1' if ready else 'Python fallback'}")

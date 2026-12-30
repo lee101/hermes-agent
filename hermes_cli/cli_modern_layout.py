@@ -63,6 +63,8 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\](?:[^\x07\x1b]|\
 
 def _cells(text: str) -> int:
     """Display width of ``text`` with escapes removed; falls back to len() when wcwidth cannot measure."""
+    if text.isascii() and text.isprintable():
+        return len(text)
     visible = _ANSI_ESCAPE_RE.sub("", text)
     width = wcswidth(visible)
     return len(visible) if width < 0 else width
@@ -105,6 +107,12 @@ def wrap_prose(row: str, width: int) -> list[str]:
     first_budget, cont_budget = width - _cells(prefix), width - _cells(hang)
     if first_budget <= 0 or cont_budget <= 0:
         return [row]
+    if len(body) >= 128 and body.isascii():
+        from hermes_cli.jojo_ui.native import wrap_ascii
+
+        wrapped = wrap_ascii(body, first_budget, cont_budget)
+        if wrapped is not None:
+            return [prefix + wrapped[0]] + [hang + cont for cont in wrapped[1:]]
     # Keep the original separators (a run of spaces inside inline code is content, not noise).
     words = re.findall(r"\S+", body)
     if not words:

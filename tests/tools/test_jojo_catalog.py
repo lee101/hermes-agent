@@ -10,9 +10,39 @@ from tools.jojo import native
 
 def test_catalog_fallback(monkeypatch):
     monkeypatch.setattr(native, "_kernels", lambda: None)
+    assert catalog._stem("relationally") == "relat"
     assert catalog._words("parseHTTP2Server_v3") == ["parse", "http2", "server", "v3"]
     assert catalog._first_sentence("  Use\te.g.  one!  Next. ") == "Use e.g. one!"
     assert catalog._words("İtem Key") == ["i", "tem", "key"]
+
+
+def test_english_matches_snowball():
+    import snowballstemmer
+
+    if native.english("skies") is None:
+        pytest.skip("build tools/jojo/catalog_v1.so with English support")
+    oracle = snowballstemmer.stemmer("english")
+    for invalid in ("", "x\x00y", "WORD", "can't", "déjà", "x" * (2**20 + 1)):
+        assert native.english(invalid) is None
+    roots = (
+        "skies skis sky dying news ugly singly bias andes atlas gently only cosmos howe "
+        "inning herring outings proceed succeed exceed lying added hoping earring "
+        "gener commun arsen past inter later organ emerg univers pasting "
+        "abc123xy yyyy feed ties caresses filing agreed enjoyment relational"
+    ).split()
+    suffixes = (
+        "s ss ies ied ed eed eedly edly ing ingly y li tional ational ization ize "
+        "alism ogist ogi fulness ousness iviti biliti iciti ement ment ative "
+        "ion izer abli bli enci icate ly ous er ness able lessli fulli"
+    ).split()
+    rng = random.Random(7)
+    words = roots + [root + end for root in roots for end in suffixes]
+    words.extend("".join(rng.choices(string.ascii_lowercase + string.digits,
+                                     k=rng.randrange(1, 18))) + rng.choice(suffixes)
+                 for _ in range(2000))
+    words.extend("a" * n + "ingly" for n in (506, 507, 508, 4096))
+    for word in words:
+        assert native.english(word) == oracle.stemWord(word), word
 
 
 def test_catalog_native_equivalence(monkeypatch):

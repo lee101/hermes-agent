@@ -45,11 +45,41 @@ def test_sse_differential(monkeypatch):
         assert native.probe(text) == probe, repr(text)
         assert list(native.scan(text)) == records, repr(text)
         assert chat._parse_provider_sse_events(text) == parsed
-    for text in ("data: café", "a" * ((1 << 20) + 1)):
+    for text in ("é" * ((1 << 18) + 1), "a" * ((1 << 20) + 1)):
         assert native.scan(text) is None and native.probe(text) is None
     overflow = "\n" * 8192 + "data: last"
     assert native.scan(overflow) is None
     assert chat._parse_provider_sse_events(overflow)[0]["data"] == "last"
+
+
+def test_unicode_sse_differential(monkeypatch):
+    kernel = native._kernel()
+    if kernel is None or kernel.wide is None:
+        pytest.skip("build the wide SSE scanner on a platform with 32-bit wchar")
+    lines = ["data: café", "data: \ud800\x00🌲中文", ": 雪", "ΔΣ: é", "δata: 0",
+             "\u2005EvENT\u2003: 例\u3000", "id: ２", "da\u2009", "İD: 3", ""]
+    ends = ["\n", "\r\n", "\x85", "\u2028", "\u2029"]
+    rng = random.Random(317)
+    samples = ["".join(rng.choice(lines) + rng.choice(ends) for _ in range(rng.randrange(1, 12)))
+               + rng.choice(lines) for _ in range(1000)]
+    for size in range(1, 66):
+        ending = ends[size % len(ends)]
+        samples.extend(["data: " + "漢" * size + ending + "event: 終",
+                        "🐈" * size + ending + "data: x"])
+    for code in (0x85, 0xa0, 0x1680, *range(0x2000, 0x200c), 0x2028, 0x2029,
+                 0x202f, 0x205f, 0x3000, 0xfeff):
+        space = chr(code)
+        samples.append(f"{space}event{space}:{space}error{space}\n: {space}x{space}\ndata:  {space}")
+    with monkeypatch.context() as patch:
+        patch.setattr(kernel, "wide", None)
+        assert native.scan("data: café") is None and native.probe("data: café") is None
+        patch.setattr(native, "_kernel", lambda: None)
+        expected = [(chat._provider_stream_text_may_be_sse(text), list(events.records(text)),
+                     chat._parse_provider_sse_events(text)) for text in samples]
+    for text, (probe, records, parsed) in zip(samples, expected):
+        assert native.probe(text) == probe, repr(text)
+        assert list(native.scan(text)) == records, repr(text)
+        assert chat._parse_provider_sse_events(text) == parsed
 
 
 def test_independent_native_record_buffers():

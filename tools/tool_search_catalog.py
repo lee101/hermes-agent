@@ -12,8 +12,6 @@ from dataclasses import dataclass, field
 from itertools import zip_longest
 from typing import Any, Literal, Optional
 
-import snowballstemmer
-
 from tools.jojo import native
 from tools.mcp.models import _resolve_server_key, get_runtime_store, mcp_field
 from tools.mcp.schema import mcp_prefixed_tool_name
@@ -65,7 +63,12 @@ def _stem(token: str) -> str:
     """Stem one token, memoized across stateless catalog rebuilds. Snowball stemmers carry
     mutable parsing state and bridge dispatch runs on parallel tool-call threads, so the
     stemmer is one-per-thread, created lazily."""
+    stem = native.english(token)
+    if stem is not None:
+        return stem
     if getattr(_thread_local, "stemmer", None) is None:
+        import snowballstemmer
+
         _thread_local.stemmer = snowballstemmer.stemmer("english")
     return _thread_local.stemmer.stemWord(token)
 

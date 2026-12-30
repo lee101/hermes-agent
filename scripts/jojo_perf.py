@@ -22,10 +22,12 @@ def workloads(name):
         plain = "text " * 512
         colored = "\x1b[38;5;42m" + "x" * 89 + "\x1b[0m"
         panel = "item\tvalue " * 48
+        body = "some longer words " * 64
         return {
             "cells/plain": lambda m: m.width(plain),
             "cells/ansi": lambda m: m.width(colored, 1),
             "cells/panel": lambda m: m.width(panel, 2),
+            "cells/wrap": lambda m: m.wrap_ascii(body, 52, 48),
         }
     if name == "catalog_v1.so":
         prose = "search all files in a workspace and return matching results " * 96
@@ -79,7 +81,9 @@ def variant(target, parts, scratch, label):
             return subprocess.check_output(["git", "show", f"{BASE}:{rel}"], cwd=ROOT, text=True)
         return (ROOT / rel).read_text()
 
-    code = "\n".join(read(part) for part in parts)
+    # The original catalog predates the separate stemming source.
+    sources = ("catalog.mojo",) if label == "base" and dest.name == "catalog_v1.so" else parts
+    code = "\n".join(read(part) for part in sources)
     if label == "base" and dest.name == "cells_v1.so":
         label = "1"  # No terminal scanner in v0.1; compare with scalar lanes.
     if label.isdecimal():
@@ -98,6 +102,12 @@ def variant(target, parts, scratch, label):
 
 def check_boundaries(name, variants):
     """Check unaligned and terminal blocks before timing any width."""
+    if name == "catalog_v1.so":
+        for label, (_, module) in variants.items():
+            if label != "base" and [module.english(s) for s in ("skies", "filing", "ties")] != [
+                "sky", "file", "tie"
+            ]:
+                raise RuntimeError(f"{name}: English stemming mismatch for {label}")
     for n in range(1, 132):
         if name == "sse_v1.so":
             text = "data: " + ("x" * n) + "\r\n\nevent: done\n"

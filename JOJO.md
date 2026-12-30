@@ -14,12 +14,12 @@ a standalone executable. You still need git, CPython 3.14 and the Hermes
 dependencies. The following includes the commits needed for the baseline checks.
 
 ```sh
-git clone --branch jojo-v0.3.0 --depth 6 --single-branch https://github.com/lee101/hermes-agent.git jojo
+git clone --branch jojo-v0.4.0 --depth 7 --single-branch https://github.com/lee101/hermes-agent.git jojo
 cd jojo
-release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.3.0
+release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.4.0
 archive=$(mktemp)
 curl -fL "$release/jojo-linux-x86_64.tar.gz" -o "$archive" &&
-  echo "fd5f219e9eed4501816c9e0b45c5ee63cb6943c0fe6a385c262388378455bbcc  $archive" | sha256sum -c - &&
+  echo "2977474819b5591c42fb8d5225815c459daab278ce557500dbdb0ad006411524  $archive" | sha256sum -c - &&
   tar -xzf "$archive" && sha256sum -c SHA256SUMS
 ```
 
@@ -86,9 +86,34 @@ the agent and run the checks below. No tuning happens during agent turns.
 Host-tuned libraries are not portable. Use the release overlay for deployment.
 See [benchmark results and limitations](visualbench/README.md#native-cpu-benchmarks).
 
+## Migration audit
+
+`--require-native` checks only the current kernels. It does not mean the
+agent is standalone. Check dependency blockers offline from the checkout:
+
+```sh
+.venv/bin/python -I scripts/jojo_deps.py --json
+.venv/bin/python -I scripts/jojo_deps.py --require-complete
+```
+
+The second command intentionally exits 1 while blockers remain. The audit
+follows installed core metadata (including activated extras), the union of
+locked Python runtime branches across platforms, and the pnpm TUI runtime
+graph including workspace links and optional edges. These counts overlap;
+do not add them. On the Linux CPython 3.14 test environment there were 40
+direct and 77 reachable core packages, 326 runtime package versions across
+the Python lock, and 62 TUI snapshots across three workspaces. The declared
+`neutts` extra for Python <3.14 is outside the locked graph.
+
+The audit does not trace dynamic plugins, system libraries or external tools.
+Removing a dependency declaration is not proof of a port: standalone release
+also requires clean-host startup without Python or Node and behavior tests
+for the CLI, TUI, providers, permissions, tools, gateway and persistence.
+
 ## Port boundary
 
-- `hermes_cli/jojo_ui`: classic terminal row counts and panel wrapping.
+- `hermes_cli/jojo_ui`: classic terminal row counts, panel wrapping and
+  whole-word transcript wrapping for long printable ASCII paragraphs.
   Short printable ASCII avoids an FFI call. Mojo scans longer ASCII and
   simple SGR colors; Unicode, unsupported controls and oversized inputs
   retain prompt_toolkit semantics. The separate Ink TUI uses a TypeScript
@@ -102,15 +127,19 @@ See [benchmark results and limitations](visualbench/README.md#native-cpu-benchma
   matcher filters candidates using SIMD with one byte per ASCII character
   or four per Unicode code point. It falls back to linear KMP on repetitive
   inputs after a bounded verification budget.
-- `agent/jojo_stream`: ASCII server-sent event framing and partial-event
-  detection. Python retains payload decoding and non-ASCII/oversize handling.
+- `agent/jojo_stream`: server-sent event framing and partial-event
+  detection for ASCII and, with 32-bit wchar, Unicode. Python retains payload
+  decoding and handles unsupported or oversized inputs. Tiny Unicode events
+  can cost more to cross the native boundary than to scan in Python.
 - `agent/jojo_compression`: compression thresholds, protected tail budgets
   and per-image size targets after HTTP 413. No image processing is done here.
 - `tools/jojo`: batched coverage, relevance and match tier calculations.
   Python still extracts features, handles small/oversized pools and sorts ties.
 - Native ASCII camel-case splitting and first-sentence extraction handle
   inputs of 64 characters to 1 MiB. Python handles Unicode, small and larger
-  inputs. Stemming remains in Python.
+  inputs. Mojo stems lowercase alphanumeric English catalog tokens up to
+  1 MiB in a private buffer. Python retains the cache and lazily imports
+  Snowball for fallback. See [Snowball license](tools/jojo/SNOWBALL-LICENSE).
 - When the full and names-only listings exceed the budget, Mojo scans
   precomputed group lengths in collapse order instead of rendering the
   catalog for every candidate. Python owns the final text and budget check.
@@ -132,7 +161,8 @@ HERMES_PYTHON="$PWD/.venv/bin/python" scripts/run_tests.sh -j 1 \
   tests/tools/test_tool_search_multiquery.py tests/tools/test_deferral_fixes.py \
   tests/tools/test_jojo_catalog.py tests/agent/test_jojo_loop.py \
   tests/agent/test_jojo_stream.py tests/agent/test_jojo_compression.py \
-  tests/hermes_cli/test_jojo_ui.py tests/hermes_cli/test_cli_parser_lazy_imports.py
+  tests/hermes_cli/test_jojo_ui.py tests/hermes_cli/test_cli_parser_lazy_imports.py \
+  tests/hermes_cli/test_jojo_wrap.py tests/scripts/test_jojo_deps.py
 ```
 
 Check `./jojo --jojo-status --require-native` first: native comparisons skip
