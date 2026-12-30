@@ -6,6 +6,7 @@ import functools
 from pathlib import Path
 
 _MAX_BYTES = 1 << 20
+_SmallOutput = ctypes.c_char * 512
 
 
 @functools.lru_cache(maxsize=1)
@@ -35,7 +36,8 @@ def normalize(text: str, *, sentence: bool) -> str | None:
     if kernels is None:
         return None
     capacity = len(text) if sentence else 2 * len(text)
-    buf = ctypes.create_string_buffer(capacity)
+    # Avoid synthesizing a ctypes array type for each short tool description.
+    buf = _SmallOutput() if capacity <= 512 else (ctypes.c_char * capacity)()
     kernel = kernels[1] if sentence else kernels[0]
     used = kernel(text.encode("ascii"), len(text), buf, capacity)
     if not 0 <= used <= capacity:

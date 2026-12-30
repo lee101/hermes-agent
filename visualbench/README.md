@@ -80,3 +80,29 @@ network requests and checks for horizontal overflow at 1120px and 390px.
 The checks cover these cases, not every Hermes command, provider, operating
 system or configuration. The upstream `hermes` launcher is byte-identical;
 the Jojo wrapper and optional native libraries are additional files.
+
+## Native CPU benchmarks
+
+[Raw timings and peak allocations](native-cpu.json) · [Reproduction](../JOJO.md#offline-cpu-tuning)
+
+Example on a shared Xeon E5-2697 v4 host, CPython 3.14 and Mojo
+1.1.0.dev2026081105. Each cell is the median of nine timed batches per
+case, including the Python bridge. Both versions were compiled for the same
+host; the selected SSE width was 16 bytes and the catalog kept its default.
+
+| Isolated operation | v0.1.0 | Tuned | Ratio |
+|---|---:|---:|---:|
+| Turn transition lookup | 1.76 us | 0.39 us | 4.5x |
+| Full overlap, 24,576 ASCII characters | 239.91 us | 7.80 us | 30.7x |
+| Full overlap, 12,288 Unicode characters | 121.68 us | 20.66 us | 5.9x |
+| SSE, 16 KiB payload | 35.46 us | 7.74 us | 4.6x |
+| Catalog word normalization, prose | 35.25 us | 20.76 us | 1.7x |
+| HTTP 413 budget, 4,096 image lengths | 1,529.32 us | 176.31 us | 8.7x |
+| HTTP 413 budget, one image | 8.66 us | 9.18 us | 0.94x |
+
+Single-image budgeting was slightly slower in this run and faster in another;
+do not assume a benefit on tiny inputs. The long SSE case reduced the peak
+traced allocation from 181,527 to 17,777 bytes. Tracing was separate from
+timing and covers Python allocations, not process RSS. These results do not
+predict end-to-end agent latency or GPU throughput. The runtime uses CPU
+kernels for these small host-resident operations; there is no CUDA dependency.

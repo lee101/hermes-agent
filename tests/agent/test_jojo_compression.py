@@ -60,3 +60,22 @@ def test_native_image_budget(monkeypatch):
         patch.setattr(native, "_library", lambda: None)
         expected = list(targets())
     assert list(targets()) == expected
+
+
+def test_native_unsorted_target(monkeypatch):
+    if not hasattr(native._library(), "jojo_image_target_v2"):
+        pytest.skip("build the unsorted budgeting kernel first")
+    rng = random.Random(117)
+    monkeypatch.setattr(media, "_iter_data_url_parts", lambda ns: ((0, i, range(n)) for i, n in enumerate(ns)))
+    for n in (2, 31, 32, 33, 256, 4096, 65536):
+        sizes = [rng.randrange(1, 1 << rng.randrange(4, 26)) for _ in range(n)]
+        # One huge image amid many tiny parts exercises redistribution.
+        sizes[n // 2] = 1 << 34
+        for items in (sizes, sorted(sizes), sizes[::-1]):
+            before = items.copy()
+            kwargs = dict(total_serialized_bytes=sum(items) + 91, error_msg="limit 10 MB")
+            with monkeypatch.context() as patch:
+                patch.setattr(native, "_library", lambda: None)
+                expected = media.compute_payload_image_target_bytes(items, **kwargs)
+            assert media.compute_payload_image_target_bytes(items, **kwargs) == expected
+            assert items == before

@@ -18,28 +18,52 @@ def kernels():
     advance.restype = ctypes.c_ssize_t
     overlap.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_ssize_t] * 2
     overlap.restype = ctypes.c_ssize_t
-    # Never drive a turn with a stale phase graph. Check the complete finite domain.
-    for phase in range(policy.FINALIZE):
-        for event in range(policy.ERROR + 1):
-            if advance(phase, event) != policy.advance(phase, event):
-                return None
-    return advance, overlap
+    direct = getattr(lib, "jojo_direct_overlap_v1", None)
+    if direct is not None:
+        direct.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_ssize_t] * 3
+        direct.restype = ctypes.c_ssize_t
+    # Retain the native graph we already evaluate during validation. A turn
+    # then needs no GIL release / FFI round trip per phase transition.
+    events = range(policy.ERROR + 1)
+    graph = tuple(tuple(advance(p, e) for e in events) for p in range(policy.FINALIZE))
+    for p, row in enumerate(graph):
+        if any(row[e] != policy.advance(p, e) for e in events):
+            return None
+
+    def lookup(phase, event):
+        return graph[phase][event]
+
+    return lookup, overlap, direct
 
 
 def transition():
-    pair = kernels()
-    return pair[0] if pair else policy.advance
+    loaded = kernels()
+    return loaded[0] if loaded else policy.advance
 
 
 def overlap_length(previous: str, continuation: str, minimum: int) -> int | None:
     n = min(len(previous), len(continuation))
-    if not 1 <= minimum <= n <= 4_194_304 or ctypes.sizeof(ctypes.c_wchar) != 4:
+    if not 1 <= minimum <= n <= 4_194_304:
         return None
-    pair = kernels()
-    if pair is None:
+    loaded = kernels()
+    if loaded is None:
         return None
-    left = ctypes.create_unicode_buffer(previous[-n:])
-    right = ctypes.create_unicode_buffer(continuation[:n])
+    _, kmp, direct = loaded
+    a, b = previous[-n:], continuation[:n]
+    ascii_pair = a.isascii() and b.isascii()
+    if direct is not None and ascii_pair:
+        # One byte per character; the ABI uses explicit lengths, including NULs.
+        result = direct(a.encode("ascii"), b.encode("ascii"), n, minimum, 1)
+        if result == 0 or minimum <= result <= n:
+            return result
+    if ctypes.sizeof(ctypes.c_wchar) != 4:
+        return None
+    left = ctypes.create_unicode_buffer(a)
+    right = ctypes.create_unicode_buffer(b)
+    if direct is not None and not ascii_pair:
+        result = direct(left, right, n, minimum, 4)
+        if result == 0 or minimum <= result <= n:
+            return result
     scratch = (ctypes.c_uint32 * n)()
-    result = pair[1](left, right, scratch, n, minimum)
+    result = kmp(left, right, scratch, n, minimum)
     return result if result == 0 or minimum <= result <= n else None

@@ -1,0 +1,210 @@
+{
+  "base": "a04a9ab778dd827fb613d241ab551402af78809b",
+  "mojo": "Mojo 1.1.0.dev2026081105 (e929a99e)",
+  "median_ns": {
+    "turn_v1.so": {
+      "turn/transition": {
+        "base": 1762,
+        "default": 391
+      },
+      "overlap/full": {
+        "base": 239910,
+        "default": 7804
+      },
+      "overlap/no_match": {
+        "base": 239515,
+        "default": 11857
+      },
+      "overlap/unicode": {
+        "base": 121677,
+        "default": 20658
+      },
+      "overlap/periodic": {
+        "base": 251698,
+        "default": 9400
+      }
+    },
+    "sse_v1.so": {
+      "sse/event": {
+        "base": 16911,
+        "default": 8562,
+        "8": 8765,
+        "16": 5807,
+        "32": 7959,
+        "64": 8267
+      },
+      "sse/long": {
+        "base": 35458,
+        "default": 7301,
+        "8": 9270,
+        "16": 7738,
+        "32": 7315,
+        "64": 7199
+      },
+      "sse/batch": {
+        "base": 610797,
+        "default": 146145,
+        "8": 140800,
+        "16": 141611,
+        "32": 143467,
+        "64": 143139
+      },
+      "sse/probe": {
+        "base": 16659,
+        "default": 3141,
+        "8": 4754,
+        "16": 3492,
+        "32": 3110,
+        "64": 2886
+      }
+    },
+    "budgets_v1.so": {
+      "images/1": {
+        "base": 8661,
+        "default": 9180
+      },
+      "images/16": {
+        "base": 8427,
+        "default": 5820
+      },
+      "images/256": {
+        "base": 68114,
+        "default": 15314
+      },
+      "images/4096": {
+        "base": 1529318,
+        "default": 176308
+      }
+    },
+    "catalog_v1.so": {
+      "words/short": {
+        "base": 3702,
+        "default": 3108,
+        "8": 2992,
+        "16": 3142,
+        "32": 3201,
+        "64": 3217
+      },
+      "words/prose": {
+        "base": 35247,
+        "default": 20759,
+        "8": 22818,
+        "16": 19599,
+        "32": 20098,
+        "64": 22568
+      },
+      "words/identifiers": {
+        "base": 22553,
+        "default": 19957,
+        "8": 20909,
+        "16": 20013,
+        "32": 20835,
+        "64": 19648
+      },
+      "sentence/long": {
+        "base": 23976,
+        "default": 15737,
+        "8": 17262,
+        "16": 15429,
+        "32": 15454,
+        "64": 16492
+      },
+      "sentence/early": {
+        "base": 3631,
+        "default": 3075,
+        "8": 2936,
+        "16": 3088,
+        "32": 3095,
+        "64": 3056
+      }
+    }
+  },
+  "python_peak_bytes": {
+    "turn_v1.so": {
+      "turn/transition": {
+        "base": 192,
+        "default": 0
+      },
+      "overlap/full": {
+        "base": 295856,
+        "default": 49698
+      },
+      "overlap/no_match": {
+        "base": 295856,
+        "default": 74315
+      },
+      "overlap/unicode": {
+        "base": 148400,
+        "default": 99096
+      },
+      "overlap/periodic": {
+        "base": 295856,
+        "default": 49698
+      }
+    },
+    "sse_v1.so": {
+      "sse/event": {
+        "base": 2496,
+        "16": 1466
+      },
+      "sse/long": {
+        "base": 181527,
+        "16": 17777
+      },
+      "sse/batch": {
+        "base": 209175,
+        "16": 147985
+      },
+      "sse/probe": {
+        "base": 16713,
+        "16": 16713
+      }
+    },
+    "budgets_v1.so": {
+      "images/1": {
+        "base": 1112,
+        "default": 1184
+      },
+      "images/16": {
+        "base": 1272,
+        "default": 1424
+      },
+      "images/256": {
+        "base": 4296,
+        "default": 3344
+      },
+      "images/4096": {
+        "base": 65772,
+        "default": 34100
+      }
+    },
+    "catalog_v1.so": {
+      "words/short": {
+        "base": 4150,
+        "default": 1314
+      },
+      "words/prose": {
+        "base": 26422,
+        "default": 23512
+      },
+      "words/identifiers": {
+        "base": 16821,
+        "default": 13912
+      },
+      "sentence/long": {
+        "base": 26478,
+        "default": 23569
+      },
+      "sentence/early": {
+        "base": 7097,
+        "default": 7097
+      }
+    }
+  },
+  "selected": {
+    "turn_v1.so": "default",
+    "sse_v1.so": "16",
+    "budgets_v1.so": "default",
+    "catalog_v1.so": "default"
+  }
+}

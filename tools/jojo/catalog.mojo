@@ -1,22 +1,46 @@
 """Jojo's catalog processing and relevance kernels."""
 comptime Bytes = Pointer[UInt8, MutAnyOrigin]
 comptime Doubles = Pointer[Float64, MutAnyOrigin]
+comptime WORD_WIDTH = 16
 
 
+@always_inline
 def upper(c: Int) -> Bool:
     return c >= 65 and c <= 90
 
 
+@always_inline
 def lower(c: Int) -> Bool:
     return c >= 97 and c <= 122
 
 
+@always_inline
 def digit(c: Int) -> Bool:
     return c >= 48 and c <= 57
 
 
+@always_inline
 def alnum(c: Int) -> Bool:
     return lower(c) or upper(c) or digit(c)
+
+
+@always_inline
+def copy_clean[sentence_mode: Bool](data: Bytes, i: Int, outp: Bytes, size: Int) -> Bool:
+    # The first byte is scalar; the shifted load checks adjacent spaces even
+    # across blocks. A trailing gap still needs scalar lookahead/trimming.
+    var chunk = data.unsafe_load[width=WORD_WIDTH](i)
+    var prev = data.unsafe_load[width=WORD_WIDTH](i - 1)
+    var bad = chunk.eq(32) & prev.eq(32)
+    comptime if sentence_mode:
+        bad |= chunk.lt(32) | chunk.gt(127) | chunk.eq(46) | chunk.eq(33) | chunk.eq(63)
+    else:
+        var letters = (chunk - 97).lt(26)
+        var digits = (chunk - 48).lt(10)
+        bad |= ~(letters | digits | chunk.eq(32))
+    if bad.reduce_or() or chunk[WORD_WIDTH - 1] == 32:
+        return False
+    outp.unsafe_store(size, chunk)
+    return True
 
 
 @export("jojo_words_v1")
@@ -26,26 +50,39 @@ def words(src: Int, n: Int, dst: Int, capacity: Int) abi("C") -> Int:
     var data = Bytes(unsafe_from_address=src)
     var outp = Bytes(unsafe_from_address=dst)
     var size = 0
-    var prev = 0
-    for i in range(n):
-        var c = Int(data[unsafe_offset=i])
-        if c > 127:
-            return -1
-        if alnum(c):
-            var split = not alnum(prev)
-            if upper(c):
-                split = split or lower(prev) or digit(prev) or (
-                    upper(prev) and i + 1 < n and lower(Int(data[unsafe_offset=i + 1]))
-                )
+    var was_word = False
+    var was_upper = False
+    var i = 0
+    while i < n:
+        if i + WORD_WIDTH <= n and was_word and copy_clean[False](data, i, outp, size):
+            size += WORD_WIDTH
+            i += WORD_WIDTH
+            was_upper = False
+            continue
+        var stop = min(n, i + WORD_WIDTH)
+        while i < stop:
+            var c = Int(data[unsafe_offset=i])
+            if c > 127:
+                return -1
+            i += 1
+            if not alnum(c):
+                was_word = False
+                continue
+            var capital = upper(c)
+            var split = not was_word or (capital and (
+                not was_upper or (i < n and lower(Int(data[unsafe_offset=i])))
+            ))
             if size > 0 and split:
                 outp[unsafe_offset=size] = 32
                 size += 1
-            outp[unsafe_offset=size] = UInt8(c + 32 if upper(c) else c)
+            outp[unsafe_offset=size] = UInt8(c | (Int(capital) << 5))
             size += 1
-        prev = c
+            was_word = True
+            was_upper = capital
     return size
 
 
+@always_inline
 def space(c: Int) -> Bool:
     # Python str.split includes the ASCII information separators.
     return (c >= 9 and c <= 13) or (c >= 28 and c <= 32)
@@ -75,23 +112,31 @@ def sentence(src: Int, n: Int, dst: Int, capacity: Int) abi("C") -> Int:
     var outp = Bytes(unsafe_from_address=dst)
     var size = 0
     var gap = False
-    for i in range(n):
-        var c = Int(data[unsafe_offset=i])
-        if c > 127:
-            return -1
-        if space(c):
-            gap = size > 0
+    var i = 0
+    while i < n:
+        if i + WORD_WIDTH <= n and size > 0 and not gap and copy_clean[True](data, i, outp, size):
+            size += WORD_WIDTH
+            i += WORD_WIDTH
             continue
-        if gap:
-            outp[unsafe_offset=size] = 32
+        var stop = min(n, i + WORD_WIDTH)
+        while i < stop:
+            var c = Int(data[unsafe_offset=i])
+            i += 1
+            if c > 127:
+                return -1
+            if space(c):
+                gap = size > 0
+                continue
+            if gap:
+                outp[unsafe_offset=size] = 32
+                size += 1
+                gap = False
+            outp[unsafe_offset=size] = UInt8(c)
+            if (c == 46 or c == 33 or c == 63) and (
+                i == n or space(Int(data[unsafe_offset=i]))
+            ) and not abbreviation(outp, size):
+                return size + 1
             size += 1
-            gap = False
-        outp[unsafe_offset=size] = UInt8(c)
-        if (c == 46 or c == 33 or c == 63) and (
-            i + 1 == n or space(Int(data[unsafe_offset=i + 1]))
-        ) and not abbreviation(outp, size):
-            return size + 1
-        size += 1
     return size
 
 

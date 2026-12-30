@@ -1,16 +1,22 @@
 """SSE framing for ASCII chat-completion deltas and provider error bodies."""
+from std.sys import simd_width_of
+
 comptime Bytes = Pointer[UInt8, MutAnyOrigin]
 comptime Rows = Pointer[Int32, MutAnyOrigin]
+comptime WIDTH = simd_width_of[DType.uint8]()
 
 
+@always_inline
 def space(c: Int) -> Bool:
     return 9 <= c <= 13 or 28 <= c <= 32
 
 
+@always_inline
 def newline(c: Int) -> Bool:
     return 10 <= c <= 13 or 28 <= c <= 30
 
 
+@always_inline
 def left(data: Bytes, start: Int, stop: Int) -> Int:
     var i = start
     while i < stop and space(Int(data[unsafe_offset=i])):
@@ -18,6 +24,7 @@ def left(data: Bytes, start: Int, stop: Int) -> Int:
     return i
 
 
+@always_inline
 def right(data: Bytes, start: Int, stop: Int) -> Int:
     var i = stop
     while i > start and space(Int(data[unsafe_offset=i - 1])):
@@ -60,18 +67,44 @@ def scan(src: Int, n: Int, dst: Int, capacity: Int) abi("C") -> Int:
     # Otherwise emit five Int32s per line: kind, key slice, value slice.
     if src == 0 or n < 0 or n > 1048576 or capacity < 0:
         return -1
-    var data = Bytes(unsafe_from_address=src)
-    var probe = dst == 0
+    if dst == 0:
+        return scan_lines[True](Bytes(unsafe_from_address=src), n, dst, capacity)
+    return scan_lines[False](Bytes(unsafe_from_address=src), n, dst, capacity)
+
+
+def scan_lines[probe: Bool](data: Bytes, n: Int, dst: Int, capacity: Int) -> Int:
     var i = left(data, 0, n) if probe else 0
     var count = 0
     var seen = False
     while i < n:
         var start = i
         var colon = n
-        while i < n and not newline(Int(data[unsafe_offset=i])):
-            if colon == n and data[unsafe_offset=i] == 58:
+        while i < n:
+            var byte = Int(data[unsafe_offset=i])
+            if newline(byte):
+                break
+            if byte == 58:
                 colon = i
+                i += 1
+                # Additional colons in JSON are ordinary payload. All ASCII
+                # splitlines separators are <= 30; scan the tail exactly.
+                while i + WIDTH <= n:
+                    var block = data.unsafe_load[width=WIDTH, alignment=1](i)
+                    if block.le(UInt8(30)).reduce_or():
+                        break
+                    i += WIDTH
+                while i < n and not newline(Int(data[unsafe_offset=i])):
+                    i += 1
+                break
             i += 1
+            # The standard fields are <= 5 bytes. For plain model output
+            # or long extension keys, look for either delimiter in parallel.
+            if i == start + 8:
+                while i + WIDTH <= n:
+                    var key_block = data.unsafe_load[width=WIDTH, alignment=1](i)
+                    if (key_block.le(UInt8(30)) | key_block.eq(UInt8(58))).reduce_or():
+                        break
+                    i += WIDTH
         var stop = i
         if i < n:
             var cr = data[unsafe_offset=i] == 13

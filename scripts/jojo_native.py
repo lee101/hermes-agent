@@ -24,10 +24,11 @@ TARGETS = {
 }
 
 
-def compile_library(target, parts, scratch, *, portable):
+def compile_library(target, parts, scratch, *, portable, code=None):
     dest = ROOT / target
     source = scratch / dest.with_suffix(".mojo").name
-    code = "\n".join((dest.parent / part).read_text() for part in parts)
+    if code is None:
+        code = "\n".join((dest.parent / part).read_text() for part in parts)
     source.write_text(code)
     library = scratch / dest.name
     flags = ["--target-triple", "x86_64-unknown-linux-gnu", "--target-cpu", "x86-64",

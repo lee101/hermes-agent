@@ -42,6 +42,27 @@ def image_target(
     var total = 0
     for i in range(count):
         total += lengths[unsafe_offset=i]
+    return plan[True](addr, count, total, body, limit, aggressive, meaningful, floor_bytes,
+                      default_total, aggressive_total, max_image)
+
+
+@export("jojo_image_target_v2")
+def unsorted_target(
+    addr: Int, count: Int, total: Int, body: Int, limit: Int, aggressive: Int,
+    meaningful: Int, floor_bytes: Int, default_total: Int, aggressive_total: Int, max_image: Int
+) abi("C") -> Int:
+    # Unlike v1, the caller owns a disposable, unsorted scratch buffer.
+    if count < 1 or count > 65536 or (count > 1 and addr == 0):
+        return -1
+    return plan[False](addr, count, total, body, limit, aggressive, meaningful, floor_bytes,
+                       default_total, aggressive_total, max_image)
+
+
+@always_inline
+def plan[sorted_input: Bool](
+    addr: Int, count: Int, total: Int, body: Int, limit: Int, aggressive: Int,
+    meaningful: Int, floor_bytes: Int, default_total: Int, aggressive_total: Int, max_image: Int
+) -> Int:
     var crosses = limit > 0 and body - total < limit and limit <= body
     if not crosses and (
         total < meaningful or (total < 1048576 and Float64(total) < Float64(body) * 0.15)
@@ -68,11 +89,41 @@ def image_target(
             var room = Int(Float64(limit - other) * 0.60)
             lowest = min(floor_bytes, max(16384, room // count))
 
-    for i in range(count):
-        var share = budget // (count - i)
-        var size = lengths[unsafe_offset=i]
-        if size > share:
-            var target = max(lowest, min(max_image, share))
-            return target if lengths[unsafe_offset=count - 1] > target else 0
-        budget -= size
+    if budget >= total:
+        return 0
+    if count == 1:
+        var single = max(lowest, min(max_image, budget))
+        return single if total > single else 0
+    var lengths = Pointer[Int, MutAnyOrigin](unsafe_from_address=addr)
+    comptime if sorted_input:
+        for i in range(count):
+            var share = budget // (count - i)
+            var size = lengths[unsafe_offset=i]
+            if size > share:
+                var target = max(lowest, min(max_image, share))
+                return target if lengths[unsafe_offset=count - 1] > target else 0
+            budget -= size
+    else:
+        # Removing any item <= share can only increase the next share.
+        # Partition all such items in one pass, with one division per pass.
+        var pending = count
+        var largest = 0
+        for _ in range(32):
+            var share = budget // pending
+            var keep = 0
+            for i in range(pending):
+                var size = lengths[unsafe_offset=i]
+                largest = max(largest, size)
+                if size <= share:
+                    budget -= size
+                else:
+                    lengths[unsafe_offset=keep] = size
+                    keep += 1
+            if keep == 0:
+                return 0
+            if keep == pending:
+                var target = max(lowest, min(max_image, share))
+                return target if largest > target else 0
+            pending = keep
+        return -1  # bounded work; use the reference on pathological distributions
     return 0

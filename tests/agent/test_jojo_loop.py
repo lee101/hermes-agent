@@ -11,8 +11,8 @@ def test_overlap_against_python(monkeypatch):
     if native.kernels() is None:
         pytest.skip("build turn_v1.so for native comparison")
     rng = random.Random(717)
-    for n in (32, 33, 63, 512, 4096):
-        for alphabet in ("a", "ab", "🌲\x00ñあ\ud800"):
+    for n in (32, 33, 47, 48, 63, 64, 65, 95, 96, 512, 4096):
+        for alphabet in ("a", "ab", "a\x00B", "🌲\x00ñあ\ud800"):
             pattern = "".join(rng.choices(alphabet, k=n))
             for k in (0, 1, 31, 32, n - 1, n):
                 previous = "header" * n + pattern[:k]
@@ -20,6 +20,20 @@ def test_overlap_against_python(monkeypatch):
                     patch.setattr(native, "kernels", lambda: None)
                     expected = loop._continuation_overlap_length(previous, pattern)
                 assert native.overlap_length(previous, pattern, 32) == expected
+
+
+def test_periodic_overlap_uses_bounded_kmp_and_supports_legacy_library(monkeypatch):
+    loaded = native.kernels()
+    if loaded is None or loaded[2] is None:
+        pytest.skip("build turn_v1.so with the direct overlap kernel")
+    advance, kmp, direct = loaded
+    previous = "a" * 4096
+    pattern = "a" * 2048 + "b" + "a" * 2047
+    assert direct(previous.encode(), pattern.encode(), 4096, 32, 1) == -1
+    assert native.overlap_length(previous, pattern, 32) == 2048
+    monkeypatch.setattr(native, "kernels", lambda: (advance, kmp, None))
+    assert native.overlap_length(previous, pattern, 32) == 2048
+    assert native.overlap_length("a" * 64 + "🌲" * 32, "🌲" * 32 + "b" * 64, 32) == 32
 
 
 @pytest.mark.parametrize("compiled", [False, True])

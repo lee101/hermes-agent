@@ -27,6 +27,13 @@ def test_sse_differential(monkeypatch):
              "id: 123", "retry: 50", "  :", " evEnt :  X ", "id", "", " d", "other", "data: a\x00b"]
     ends = ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e"]
     samples = [line[:i] for line in lines for i in range(1, len(line) + 1)]
+    for size in range(1, 130):
+        ending = ends[size % len(ends)]
+        samples.extend([
+            "data: " + "x" * size + ending + "EvEnT: end",
+            "x" * size + ": json:more" + ending + "data: y",
+            "data: " + "v" * size + "\x00abc:def" + ending,
+        ])
     for _ in range(1000):
         samples.append("".join(rng.choice(lines) + rng.choice(ends) for _ in range(rng.randrange(1, 10)))
                        + rng.choice(lines))
@@ -43,3 +50,12 @@ def test_sse_differential(monkeypatch):
     overflow = "\n" * 8192 + "data: last"
     assert native.scan(overflow) is None
     assert chat._parse_provider_sse_events(overflow)[0]["data"] == "last"
+
+
+def test_independent_native_record_buffers():
+    if native._kernel() is None:
+        pytest.skip("compile agent/jojo_stream/sse.mojo first")
+    for count in (1, 7, 8, 9, 8192):
+        records = native.scan("data: first\n" * count)
+        assert list(native.scan("event: second\n" * count)) == [(events.EVENT, "", "second")] * count
+        assert list(records) == [(events.DATA, "", "first")] * count

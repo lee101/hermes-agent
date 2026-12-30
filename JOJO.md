@@ -11,15 +11,15 @@ handlers, tool execution, permissions, persistence and gateway still use Python.
 
 Use a fresh directory. The archive is an overlay for this revision, **not**
 a standalone executable. You still need git, CPython 3.14 and the Hermes
-dependencies. The following fetches only the release and its three ancestors.
+dependencies. The following includes the commits needed for the baseline checks.
 
 ```sh
-git clone --branch jojo-v0.1.0 --depth 4 --single-branch https://github.com/lee101/hermes-agent.git jojo
+git clone --branch jojo-v0.2.0 --depth 5 --single-branch https://github.com/lee101/hermes-agent.git jojo
 cd jojo
-release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.1.0
+release=https://github.com/lee101/hermes-agent/releases/download/jojo-v0.2.0
 archive=$(mktemp)
 curl -fL "$release/jojo-linux-x86_64.tar.gz" -o "$archive" &&
-  echo "ac67be1918ee5aead7636216f02b67f79fb1b3eed7e59bfc57ca69fefaa7e6dd  $archive" | sha256sum -c - &&
+  echo "a077fb48d1dd897c21071a561d21ab6c9114ea1df0dbbeec320bd1b618d8087e  $archive" | sha256sum -c - &&
   tar -xzf "$archive" && sha256sum -c SHA256SUMS
 ```
 
@@ -64,13 +64,36 @@ replacing any installed file. Restart to pick up replacements. Move a library
 out of its directory and restart to disable it. Status reports available
 kernels, not how often a request used them.
 
+## Offline CPU tuning
+
+With the Mojo compiler on PATH, run the comparison in a trusted git checkout:
+
+```sh
+.venv/bin/python scripts/jojo_perf.py --tune --report local-timing.json
+```
+
+This compiles the pinned v0.1.0 source and the current code with the same
+host compiler. It measures Python-to-native calls, not model throughput.
+For the catalog and SSE scanners it tries 8, 16, 32 and 64 byte SIMD widths,
+checks outputs at block boundaries, then compares medians in shuffled order.
+A candidate needs a 5% improvement in geometric mean time versus the current
+default and cannot slow any measured case by more than 20%.
+
+Add `--install` to replace the local libraries after all checks, then restart
+the agent and run the checks below. No tuning happens during agent turns.
+Host-tuned libraries are not portable. Use the release overlay for deployment.
+See [benchmark results and limitations](visualbench/README.md#native-cpu-benchmarks).
+
 ## Port boundary
 
 - `agent/jojo_loop`: Mojo selects the next turn phase from the prior phase
   and its outcome. The host retains budget checks, the inner provider retry
   loop and all side effects. An exhaustive comparison of legal phase/event
-  pairs rejects stale native graphs before use. The continuation matcher
-  uses Unicode code points and a bounded prefix table, not byte offsets.
+  pairs rejects stale native graphs before use, and keeps the checked graph
+  in memory instead of crossing the FFI for each phase. The continuation
+  matcher filters candidates using SIMD with one byte per ASCII character
+  or four per Unicode code point. It falls back to linear KMP on repetitive
+  inputs after a bounded verification budget.
 - `agent/jojo_stream`: ASCII server-sent event framing and partial-event
   detection. Python retains payload decoding and non-ASCII/oversize handling.
 - `agent/jojo_compression`: compression thresholds, protected tail budgets

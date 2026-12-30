@@ -27,6 +27,14 @@ def test_catalog_native_equivalence(monkeypatch):
     ]
     alphabet = string.ascii_letters + string.digits + " \n_!?...\t\r\x00\x1c"
     samples.extend("".join(rng.choices(alphabet, k=rng.randrange(1, 512))) for _ in range(1000))
+    # Exercise transitions into and out of vector blocks and the scalar tail,
+    # including spaces spanning a block boundary and acronyms next to digits.
+    for width in (8, 16, 32, 64, 128, 256, 512):
+        for offset in (-1, 0, 1):
+            prefix = "a" * (width + offset)
+            for seam in (" ", "  ", "_", "HTTP2Server", "ABC", "e.g. ", "\x1c", ". ", "a? "):
+                samples.append(prefix + seam + "b" * 128 + "  ")
+            samples.append("   " + prefix + "  Good. Next?")
     with monkeypatch.context() as patch:
         patch.setattr(native, "_kernels", lambda: None)
         expected = [(catalog._words(s), catalog._first_sentence(s)) for s in samples]
@@ -39,7 +47,7 @@ def test_catalog_native_equivalence(monkeypatch):
 def test_layout_matches_python_for_each_budget(monkeypatch):
     if native._kernels() is None:
         pytest.skip("build tools/jojo/catalog_v1.so first")
-    monkeypatch.setattr(catalog, "hidden_declared_sources", lambda: [])
+    monkeypatch.setattr(catalog, "hidden_declared_sources", list)
     monkeypatch.setattr(catalog, "_classify_source", lambda name: ("mcp", name.split("__")[0]))
     defs = [
         {"function": {"name": f"service{i}__read_item_{j}", "description": "A long résumé for this action."}}
