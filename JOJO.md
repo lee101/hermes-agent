@@ -64,6 +64,56 @@ replacing any installed file. Restart to pick up replacements. Move a library
 out of its directory and restart to disable it. Status reports available
 kernels, not how often a request used them.
 
+## MojoSub in execute_code (jojo branch, after v0.5.0)
+
+Use the current source checkout, not just the v0.5.0 overlay. On Linux with
+a trusted local Mojo installation (tested with 1.1.0.dev2026081105):
+
+```sh
+JOJO_MOJO=/absolute/path/to/bin/mojo ./jojo
+```
+
+This adds guidance to the existing local project-mode Python tool, not a
+new tool or a bypass for approvals. Strict and remote kernels don't stage
+MojoSub. Without this setting Jojo uses the usual Python tool. With it,
+the staged package takes precedence over a project package named mojosub.
+
+Example for the agent to run in one execute_code cell:
+
+```python
+from mojosub import jit
+
+@jit
+def squares(n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+print(squares(100000), squares(100001))
+```
+
+Later in the same conversation, run `print(squares(100002), squares.stats)`.
+Reuse the function rather than regenerating it. Ordinary Python is faster
+for one-off work. After two calls or 10 ms of Python work, the default JIT
+tries a background build. Python keeps answering while it builds. The
+first native trial compares against Python; unsupported functions, build
+failures and unsuccessful trials keep using Python. Check `mojo_calls`,
+not just `compiles`, to see actual native use.
+
+Use only trusted, pure loops with bounded indices and arithmetic that fits
+64 bits. Trials can run a function twice and do not guarantee equivalence
+for future inputs. Native code can crash the kernel. The kernel is a separate
+process, **not** a security sandbox. No compiler download or shared library
+cache is needed. Each kernel has one background build slot, a 16-build
+budget, 256 KiB generated-source limit and 60-second build timeout.
+Resetting the kernel discards its functions and private build directory.
+
+The bundled MIT implementation in `tools/jojo_mojosub` comes from the
+MojoSub 0.1.0 working tree based on 88ab02f, with Jojo-specific toolchain,
+cache, scheduling and verification defaults. Run the compiler-backed check
+with `JOJO_TEST_MOJO=/absolute/path/to/bin/mojo scripts/run_tests.sh -j 1 tests/tools/test_jojo_mojosub.py`.
+
 ## Offline CPU tuning
 
 With the Mojo compiler on PATH, run the comparison in a trusted git checkout:

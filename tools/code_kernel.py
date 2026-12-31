@@ -859,10 +859,16 @@ def _parent_process_handle(child_env: dict[str, str]):
 
 
 def _spawn(kernel: SessionKernel, *, child_python: str, child_cwd: str,
-           sandbox_tools: frozenset, max_tool_calls: int, task_id: str = "") -> None:
+           sandbox_tools: frozenset, max_tool_calls: int, task_id: str = "", compiler: str = "") -> None:
     from tools.code_execution_env import _build_child_env
     from tools.code_execution_tool import generate_hermes_tools_module
     kernel.tmpdir = tempfile.mkdtemp(prefix="hermes_kernel_")
+    if compiler:
+        package = Path(kernel.tmpdir, "mojosub")
+        package.mkdir()
+        for source in Path(__file__).with_name("jojo_mojosub").glob("*.py"):
+            shutil.copyfile(source, package / source.name)
+        (package / "_config.py").write_text(f"COMPILER = {ascii(compiler)}\n", encoding="ascii")
     kernel.rpc_token = secrets.token_urlsafe(32)
     kernel.sentinel = "@@HERMES-KERNEL-" + secrets.token_urlsafe(16) + "@@"
     rpc_endpoint = _bind_rpc_socket(kernel)
@@ -1240,7 +1246,11 @@ def execute_in_session_kernel(
     # executable is NOT realpath'd: venv pythons are symlinks to one shared base interpreter.
     if not os.path.isabs(child_python):
         child_python = os.path.join(child_cwd or os.getcwd(), child_python)
+    from tools.code_execution_env import jojo_compiler
+    compiler = jojo_compiler(mode)
     key = (_resolve_owner(task_id) or "", hermes_home_key(), mode, child_python, tuple(sorted(sandbox_tools)))
+    if compiler:
+        key += (compiler,)
     exec_start = time.monotonic()
     kernel, state_reset = _acquire_kernel(key, reset, pinned=is_delegated_child_context())
     try:
@@ -1248,7 +1258,7 @@ def execute_in_session_kernel(
                          sandbox_tools=sandbox_tools, timeout=timeout, max_tool_calls=max_tool_calls,
                          is_interrupted=is_interrupted, exec_start=exec_start, state_reset=state_reset,
                          session_id=session_id, turn_id=turn_id, conversation_id=conversation_id,
-                         missing_cwd=missing_cwd)
+                         missing_cwd=missing_cwd, compiler=compiler)
     finally:
         with _REGISTRY.lock:
             kernel.attached -= 1
@@ -1264,7 +1274,7 @@ def _run_cell(kernel: SessionKernel, key: tuple, code: str, *, task_id: str, chi
               child_cwd: str, sandbox_tools: frozenset, timeout: int, max_tool_calls: int,
               is_interrupted, exec_start: float, state_reset: bool,
               session_id: str | None = None, turn_id: str | None = None,
-              conversation_id: str | None = None, missing_cwd: str = "") -> str:
+              conversation_id: str | None = None, missing_cwd: str = "", compiler: str = "") -> str:
     reused, lost_why = True, ""
     # Captured on the calling thread BEFORE the cell runs (the snapshot a per-call RPC thread
     # would get) and installed on the kernel so RPC dispatches under THIS cell's identity.
@@ -1275,7 +1285,7 @@ def _run_cell(kernel: SessionKernel, key: tuple, code: str, *, task_id: str, chi
                 # The spawning cell owns the report, so it always rides on a reused=false result.
                 reused, lost_why, kernel.lost_why = False, kernel.lost_why, ""
                 _spawn(kernel, task_id=task_id, child_python=child_python, child_cwd=child_cwd,
-                       sandbox_tools=sandbox_tools, max_tool_calls=max_tool_calls)
+                       sandbox_tools=sandbox_tools, max_tool_calls=max_tool_calls, compiler=compiler)
             assert kernel.proc is not None and kernel.proc.stdin is not None
             staging_dir = kernel.tmpdir  # read before the result is assembled: a timeout tears the kernel down
             # Per-cell tool budget: the RPC loop enforces counter < max; reset without restarting.

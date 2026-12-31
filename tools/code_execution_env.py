@@ -184,6 +184,14 @@ def _session_environ() -> dict[str, str]:
                               if name in os.environ or not process_wide(name)})
 
 
+def jojo_compiler(mode: str) -> str:
+    """Operator opt-in only; never search the project's PATH for a compiler."""
+    path = os.environ.get("JOJO_MOJO", "")
+    if mode == "project" and sys.platform == "linux" and os.path.isabs(path):
+        return path
+    return ""
+
+
 def _build_child_env(*, rpc_endpoint: str, rpc_token: str, tmpdir: str,
                      child_python: str) -> dict[str, str]:
     """Build the scrubbed child environment both execution paths share."""

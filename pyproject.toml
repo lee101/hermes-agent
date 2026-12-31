@@ -776,6 +776,7 @@ include = [
 ]
 
 [tool.setuptools.package-data]
+"tools.jojo_mojosub" = ["LICENSE"]
 hermes_sdk = ["py.typed"]
 hermes_cli = [
   "observability/schemas/*.json",

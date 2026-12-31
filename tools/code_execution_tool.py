@@ -959,6 +959,18 @@ def build_execute_code_schema(enabled_sandbox_tools: AbstractSet[str] | None = N
         "json.loads for terminal() output; shell_quote(s) — shlex.quote for "
         "dynamic shell args; retry(fn, max_attempts=3, delay=2) — exponential backoff."
     )
+    from tools.code_execution_env import jojo_compiler
+    if jojo_compiler(mode):
+        from terminal_backends.hosted_scope import hosted_scope
+        from tools.terminal_tool import _get_env_config
+        if hosted_scope() is None and _get_env_config().get("env_type") == "local":
+            description += (
+                "\n\nUse Python for intermediate calculations and print the result. For repeated, "
+                "pure numeric loops with 64-bit values, use `from mojosub import jit` then "
+                "decorate the function with @jit. Reuse it across cells: Python runs immediately "
+                "while hot functions compile to Mojo in the background. Never decorate side effects, "
+                "mutable globals or unbounded integers. Check f.stats.mojo_calls for native use."
+            )
     return {
         "name": "execute_code",
         "description": description,
