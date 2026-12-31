@@ -11,6 +11,21 @@ CASES = (
     "sed -n '1,4p' rows | cut -d: -f3 | tr a-z A-Z | uniq",
     "ls entries | head -n 2 && pwd",
     "grep missing rows | wc -l",
+    "awk -F: '{print $3}' rows | sort -u",
+    "test -s rows && sed -n '1p;3,4p' rows",
+    "rg -n '^a|tea$' rows | head -4",
+    "wc -l < rows",
+    r"printf '%s\n' tea coffee | sort | head -1",
+    "seq 100000 | tail -5",
+    "grep -q missing rows",
+)
+
+FALLBACKS = (
+    "echo once; sort -n rows | head -1",
+    "echo once && sed -n '/^z/p' rows | head -2",
+    "awk 'BEGIN {print 7}'",
+    'echo "$PWD" | wc -l',
+    "cat rows | command head -1",
 )
 
 
@@ -33,8 +48,8 @@ def benchmark(root: Path, binary: Path, runs: int) -> None:
             raise RuntimeError("benchmark requires a local session snapshot")
         snapshot = Path(env._snapshot_path)
 
-        def sample(command, native):
-            if native:
+        def sample(command, enabled):
+            if enabled:
                 os.environ["JOJO_MASH"] = str(binary)
             else:
                 os.environ.pop("JOJO_MASH", None)
@@ -42,14 +57,16 @@ def benchmark(root: Path, binary: Path, runs: int) -> None:
             start = perf_counter_ns()
             result = env.execute(command, bounded_capture=True)
             ms = (perf_counter_ns() - start) / 1e6
-            if native and snapshot.stat().st_ino != before:
-                raise RuntimeError(f"unexpected Bash fallback: {command}")
-            if result["returncode"] or not result.get("pipeline_status") or not result.get("output"):
+            native = enabled and command in CASES
+            if native != (snapshot.stat().st_ino == before):
+                raise RuntimeError(f"unexpected execution route: {command}")
+            expected_status = int(command == "grep -q missing rows")
+            if result["returncode"] != expected_status or not result.get("pipeline_status"):
                 raise RuntimeError(f"invalid result: {command}")
-            return ms, (result["output"], result["pipeline_status"], result["cwd"])
+            return ms, (result["output"], result["returncode"], result["pipeline_status"], result["cwd"])
 
         print(f"{runs} pairs, median ms | Bash | Bash + Mash | speedup")
-        for command in CASES:
+        for command in CASES + FALLBACKS:
             _, expected = sample(command, False)
             samples = ([], [])
             for i in range(runs + 1):
@@ -60,7 +77,8 @@ def benchmark(root: Path, binary: Path, runs: int) -> None:
                     if i:
                         samples[native].append(ms)
             bash, mash = map(median, samples)
-            print(f"{command} | {bash:.2f} | {mash:.2f} | {bash / mash:.2f}x")
+            route = "native" if command in CASES else "fallback"
+            print(f"{route}: {command} | {bash:.2f} | {mash:.2f} | {bash / mash:.2f}x")
     finally:
         env.cleanup()
 

@@ -14,6 +14,7 @@ from agent.jojo_compression import native as compression
 from agent.jojo_loop import native as turn
 from agent.jojo_stream import native as stream
 from hermes_cli.jojo_ui import native as ui
+from terminal_backends.jojo_mash import configured_binary
 from tools.jojo import native as catalog
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,8 +31,8 @@ def compile_library(target, parts, scratch, *, portable, code=None):
     dest = ROOT / target
     source = scratch / dest.with_suffix(".mojo").name
     if code is None:
-        code = "\n".join((dest.parent / part).read_text() for part in parts)
-    source.write_text(code)
+        code = "\n".join((dest.parent / part).read_text(encoding="utf-8-sig") for part in parts)
+    source.write_text(code, encoding="utf-8")
     library = scratch / dest.name
     flags = ["--target-triple", "x86_64-unknown-linux-gnu", "--target-cpu", "x86-64",
              "--target-features", "+sse2"] if portable else []
@@ -71,7 +72,8 @@ def package(output: Path):
                 tar.addfile(info, io.BytesIO(data))
         with tarfile.open(archive, "r:gz") as tar:
             for name, data in files.items():
-                if tar.extractfile(name).read() != data:
+                member = tar.extractfile(name)
+                if member is None or member.read() != data:
                     raise RuntimeError(f"Packaged bytes differ: {name}")
         archive.replace(output)
     print(hashlib.sha256(output.read_bytes()).hexdigest(), output)
@@ -115,6 +117,7 @@ def main():
     }
     for name, ready in checks.items():
         print(f"Jojo {name}: {'Mojo v1' if ready else 'Python fallback'}")
+    print("Jojo local terminal: " + ("Mash configured + Bash fallback" if configured_binary() else "Bash"))
     return int((args.build or args.require_native) and not all(checks.values()))
 
 
