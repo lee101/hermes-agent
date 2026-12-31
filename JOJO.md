@@ -64,6 +64,11 @@ replacing any installed file. Restart to pick up replacements. Move a library
 out of its directory and restart to disable it. Status reports available
 kernels, not how often a request used them.
 
+## Mash in the local terminal (jojo branch, after v0.5.0)
+
+See [JOJO_MASH.md](JOJO_MASH.md) for the opt-in native pipeline executor,
+supported Bash subset, session behavior and paired local timings.
+
 ## MojoSub in execute_code (jojo branch, after v0.5.0)
 
 Use the current source checkout, not just the v0.5.0 overlay. On Linux with

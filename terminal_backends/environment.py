@@ -483,13 +483,15 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
         chain = [self._task_snapshot_path(t) for t in _shell_state_chain.get()]
         return [*chain, self._snapshot_path] if chain else [self._snapshot_path]
 
-    def _wrap_command(self, command: str, cwd: str, *, cwd_fallback: bool = False) -> str:
+    def _wrap_command(self, command: str, cwd: str, *, cwd_fallback: bool = False,
+                      mash_path: str = "") -> str:
         """Full bash script: source snapshot, cd, run, re-dump env, emit CWD markers.
         ``cwd_fallback`` lets the ``cd`` walk up from a missing *cwd* (see ``execute``)."""
         own, *seed_paths = self._shell_state_paths()
         seeds = [self._quote_shell_path(p) for p in seed_paths]
         return _wrap_command_script(
             command,
+            mash_path=mash_path,
             passthrough_names=self._snapshot_excluded_passthrough_names(),
             snapshot_ready=self._snapshot_ready,
             persist_env=self._persist_env,
@@ -774,6 +776,15 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
         # Terminal plugins override _wrap_command(command, cwd) from before cwd_fallback existed.
         # They still run; they only lose the walk up from a deleted directory.
         wrap_kwargs = {"cwd_fallback": allow_cwd_fallback} if _accepts_cwd_fallback(self._wrap_command) else {}
+        spawn_kwargs = {}
+        if (bounded_capture and self._snapshot_ready and self._shell_policy is None
+                and effective_stdin is None and exec_command == command and os.environ.get("JOJO_MASH")):
+            from terminal_backends.jojo_mash import local_binary
+            if binary := local_binary(self):
+                wrap_kwargs["mash_path"] = binary
+                # Classify the actual job, not the generated environment dump
+                # and two wrapper branches. This affects only scheduling priority.
+                spawn_kwargs["priority_command"] = exec_command
         wrapped = self._wrap_command(exec_command, effective_cwd, **wrap_kwargs)
 
         # Login shell if the snapshot failed (so the user's profile still
@@ -797,7 +808,8 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
             kill_mode = ""
             try:
                 refuse_after_dropped_question()
-                spawned = self._run_bash(wrapped, login=login, timeout=effective_timeout, stdin_data=effective_stdin)
+                spawned = self._run_bash(wrapped, login=login, timeout=effective_timeout,
+                                         stdin_data=effective_stdin, **spawn_kwargs)
             except CallEnded as exc:
                 return {"output": f"[command not started: {exc}]", "returncode": 130}
             finally:

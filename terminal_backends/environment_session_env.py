@@ -334,6 +334,7 @@ def _passthrough_save_restore(names: Iterable[str]) -> tuple[list[str], list[str
 
 def _wrap_command_script(
     command: str, *, quoted_cwd: str, quoted_snap: str, snap_tmp_template: str,
+    mash_path: str = "",
     passthrough_names: Iterable[str], snapshot_ready: bool, cwd_marker: str,
     pipe_marker: str = "", persist_env: bool = True, seed_snaps: Iterable[str] = (),
     cwd_fallback_marker: str = "", secret_fd: str = "", secret_names: Iterable[str] = (),
@@ -380,9 +381,18 @@ def _wrap_command_script(
         'export AI_AGENT="${AI_AGENT:-hermes-agent}" HERMES_AGENT="${HERMES_AGENT:-true}"',
         'export GIT_PAGER="${GIT_PAGER:-cat}" PAGER="${PAGER:-cat}"',
         # ``--`` keeps hyphen-prefixed directory names from being parsed as options.
-        _cd_with_fallback(quoted_cwd, cwd_fallback_marker),
-        f"{run} {secret_fd}>&-{f' {secret_src}>&- {secret_restore}<&-' if snapshot_ready and secret_src else ''}"
-        if secret_fd else run,
+        _cd_with_fallback(quoted_cwd, cwd_fallback_marker)]
+    close_fds = ""
+    if secret_fd:
+        close_fds = f" {secret_fd}>&-"
+        if snapshot_ready and secret_src:
+            close_fds += f" {secret_src}>&- {secret_restore}<&-"
+    if mash_path and capture and snapshot_ready and not seeds:
+        from terminal_backends.jojo_mash import fast_branch
+        if branch := fast_branch(mash_path, command, pipe_marker, _cwd_marker_printf(cwd_marker), close_fds):
+            parts.append(branch)
+    parts += [
+        run + close_fds,
         "__hermes_ec=$?",
         "umask 077"]
     if snapshot_ready and persist_env:

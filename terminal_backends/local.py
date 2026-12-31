@@ -1726,7 +1726,7 @@ class LocalEnvironment(HostEnvShell):
         return ()
 
     def _run_bash(self, cmd_string: str, *, login: bool = False, timeout: int = 120,
-                  stdin_data: str | None = None) -> subprocess.Popen:
+                  stdin_data: str | None = None, priority_command: str | None = None) -> subprocess.Popen:
         bash = _find_bash()
         run_env = _make_run_env(self.env)
         handoff = getattr(self, "_secret_handoff", None)  # absent on bare test doubles (__new__)
@@ -1766,7 +1766,8 @@ class LocalEnvironment(HostEnvShell):
             if not _IS_WINDOWS and not sandbox:
                 shell = [bash, *bash_env_argv(login)[1:]]
                 run_env[COMMAND_ENV_VAR] = cmd_string
-            args = [*agent_job_prefix(cmd_string), *sandbox, *shell]
+            args = [*agent_job_prefix(priority_command if priority_command is not None else cmd_string),
+                    *sandbox, *shell]
             # Not spawn_owned: an awaited command needs no spawn-ledger entry; own_process_groups below hands
             # its group to the owner-death supervisor and _wait_for_process releases it.
             # Foreground parity with the background scope: an OOM/limit breach inside the
