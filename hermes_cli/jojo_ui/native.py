@@ -1,7 +1,38 @@
-"""Bounded ASCII width and wrapping kernels. None requests the Python path."""
+"""Bounded terminal kernels. None requests the Python path."""
 import ctypes
 from functools import lru_cache
 from pathlib import Path
+
+
+@lru_cache(maxsize=1)
+def _markup_kernel():
+    try:
+        fn = ctypes.CDLL(str(Path(__file__).resolve().with_name("markup_v1.so"))).jojo_markup_escape_v1
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_ssize_t]
+    fn.restype = ctypes.c_ssize_t
+    return fn
+
+
+def escape_markup(text: str) -> str | None:
+    if len(text) > 1 << 20:
+        return None
+    kernel = _markup_kernel()
+    if kernel is None:
+        return None
+    try:
+        data = text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if len(data) > 1 << 20:
+        return None
+    # Keep the writable buffer private to this call; CDLL releases the GIL.
+    out = ctypes.create_string_buffer(max(1, 2 * len(data)))
+    size = kernel(data, len(data), out, len(out))
+    if not len(data) <= size <= 2 * len(data):
+        return None
+    return out[:size].decode("utf-8")
 
 
 @lru_cache(maxsize=1)

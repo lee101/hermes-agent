@@ -1,8 +1,10 @@
-> **Jojo · native Mojo preview for Linux x86-64**
+> **Jojo · standalone native Mojo port of Hermes Agent (Linux x86-64)**
 >
-> [Install and run Jojo](JOJO.md) · [Walkthrough and visualbench](visualbench/README.md) · [Download the native overlay](https://github.com/lee101/hermes-agent/releases/tag/jojo-v0.5.0)
+> **[Standalone Native Mojo Repo (`lee101/jojo`)](https://github.com/lee101/jojo)** (zero Python/Node runtime, 40.4x faster E2E tool-use turns, up to 104.6x faster CLI startup, 77/77 verified core dependency slices)
 >
-> This fork keeps the Hermes CLI and adds optional native kernels. The upstream install instructions below install Hermes, not this preview.
+> [Hybrid overlay guide](JOJO.md) · [Walkthrough and visualbench](visualbench/README.md) · [Download the native overlay](https://github.com/lee101/hermes-agent/releases/tag/jojo-v0.5.0)
+>
+> This `jojo` branch keeps the Python Hermes CLI with optional native Mojo kernels and all 77/77 `native_ports/` slices. For the standalone zero-Python native Mojo binary, install from [lee101/jojo](https://github.com/lee101/jojo).
 
 <p align="center">
   <a href="https://hermesagent.com/"><img src="assets/banner.png" alt="Hermes Agent" width="100%"></a>

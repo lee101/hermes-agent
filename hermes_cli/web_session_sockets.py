@@ -32,6 +32,7 @@ from fastapi import HTTPException
 from starlette.websockets import WebSocketDisconnect
 
 from hermes_cli import browser_credential
+from hermes_cli.jojo_starlette import get_route_path
 from hermes_cli.webapp_sign_in import is_current as _admission_current
 from hermes_cli.web_server_boundary import (
     _PLUGIN_WS_PROTOCOL,
@@ -222,8 +223,6 @@ def gate_admitted_plugin_ws(ws) -> Optional[dict[str, Any]]:
 
 
 def _plugin_ws_state(ws, key: str) -> Optional[dict[str, Any]]:
-    from starlette._utils import get_route_path
-
     scope = getattr(ws, "scope", None)
     path = get_route_path(scope) if isinstance(scope, dict) and "path" in scope else ws.url.path
     if not path.startswith("/api/plugins/"):

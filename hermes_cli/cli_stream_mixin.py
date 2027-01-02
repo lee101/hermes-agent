@@ -16,11 +16,11 @@ import time
 from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
-from rich.markup import escape as _escape
 
 from agent.i18n import t
 from agent.think_scrubber import THINK_CLOSE_TAGS, THINK_OPEN_TAGS
 from hermes_cli.cli_stream_output import worker_output
+from hermes_cli.jojo_ui.markup import escape as _escape
 
 # Model-generated reasoning tags: suppressed during streaming (they'd display as raw XML;
 # the agent strips them from final_response too) unless show_reasoning routes them to the box.

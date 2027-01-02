@@ -12,12 +12,12 @@ import hermes_yaml as yaml
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette import status
-from starlette._utils import get_route_path
 from starlette.requests import HTTPConnection
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from hermes_cli.config import cfg_get, get_process_hermes_home
+from hermes_cli.jojo_starlette import get_route_path
 from utils import env_var_enabled
 from utils.files import read_regular_text
 

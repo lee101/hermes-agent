@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$(realpath -- "$0")")" && pwd)
+if [ "${1:-}" = "--jojo-native" ]; then
+    shift
+    exec "$root/native_ports/cli/jojo-native" "$@"
+fi
 python="$root/.venv/bin/python"
 if [ ! -x "$python" ]; then
     echo "Build Jojo's Python environment first; see $root/JOJO.md" >&2

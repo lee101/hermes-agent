@@ -24,10 +24,10 @@ from urllib.parse import parse_qsl, urlencode
 
 from fastapi.responses import JSONResponse, Response
 from starlette import status
-from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
 from hermes_cli.config import get_process_hermes_home
+from hermes_cli.jojo_starlette import get_route_path
 
 _log = logging.getLogger("hermes_cli.web_server")
 

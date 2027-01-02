@@ -269,7 +269,7 @@ def _take_gap() -> str:
 
 def user_echo_markup(text: str, accent_hex: str, ts_suffix: str = "") -> str:
     """Rich markup for a submitted single-line user message: ``❯ text``."""
-    from rich.markup import escape
+    from hermes_cli.jojo_ui.markup import escape
     return f"[bold {accent_hex}]{escape(prompt_glyph())}[/] [bold]{escape(text)}[/]{ts_suffix}"
 
 

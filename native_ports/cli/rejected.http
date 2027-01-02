@@ -1,0 +1,5 @@
+HTTP/1.1 422 Unprocessable Content
+Content-Type: application/json
+Content-Length: 53
+
+{"error":{"message":"Unknown field: stream_options"}}

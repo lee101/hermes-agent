@@ -1,0 +1,3 @@
+# HTTP framing uses CRLF, while the synthetic event payload uses LF.
+provider.http -text whitespace=cr-at-eol
+rejected.http -text whitespace=cr-at-eol

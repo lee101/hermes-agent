@@ -1,11 +1,18 @@
-# Jojo: incremental native Mojo port of Hermes
+# Jojo: native Mojo port of Hermes
 
-This branch starts at NousResearch/hermes-agent `a3c846e88d`, not the
-OpenPaths integration branch or the separate MJJ agent. The launcher uses
+> **Standalone Native Mojo Release:** The full zero-Python, zero-Node standalone Mojo executable (1.33 MB binary, 40.4x faster E2E tool-use turns, up to 104.6x faster CLI cold start, 3.6x–7.3x lower RSS, and all 77/77 verified core dependency slices) is open-sourced at **[github.com/lee101/jojo](https://github.com/lee101/jojo)**. Install with:
+>
+> ```sh
+> curl -fsSL https://raw.githubusercontent.com/lee101/jojo/main/scripts/install.sh | bash
+> ```
+
+This branch (`jojo` in `lee101/hermes-agent`) starts at NousResearch/hermes-agent `a3c846e88d`, not the
+OpenPaths integration branch or the separate MJJ agent. The launcher in this checkout uses
 the same Hermes profile and configuration as the upstream CLI. Use a
-separate Hermes profile if you want isolated sessions. This is a hybrid, not
-a standalone Mojo executable. The CLI, provider connections, effectful phase
-handlers, tool execution, permissions, persistence and gateway still use Python.
+separate Hermes profile if you want isolated sessions. This branch is the hybrid overlay +
+`native_ports/` staging tree (all 77/77 reachable core dependencies verified). The CLI,
+provider connections, effectful phase handlers, tool execution, permissions, persistence
+and gateway in this branch still use Python; see **[lee101/jojo](https://github.com/lee101/jojo)** for the standalone native Mojo binary.
 
 ## Install the Linux x86-64 preview
 
@@ -34,11 +41,84 @@ python3.14 -m pm.build_env --source . --out .venv --python "$(command -v python3
 ```
 
 Run `./jojo` for an interactive session or `./jojo --help` for commands.
-Except for the reserved `--jojo-status` switch, Jojo replaces its process with
+Except for the reserved `--jojo-status` and `--jojo-native` switches, Jojo replaces its process with
 the exact installed `.venv/bin/hermes` command, preserving arguments, working
 directory and exit status. Both entry points in this checkout can use the
 extensions. The repository's original `hermes` launcher is also unchanged.
 See the [file-reading walkthrough](visualbench/README.md) for an offline example.
+
+For a Python-free, read-only log tail in a source checkout, build the
+[native CLI slice](native_ports/README.md) and run
+`./jojo --jojo-native logs errors -n 2`. Without HERMES_HOME this uses
+the default home and its saved profile. Set HERMES_HOME to a normalized
+absolute directory to pin that directory instead.
+This opt-in mode never falls back to Hermes. It cannot run chat.
+
+To reconstruct an assistant response from a synthetic stream, run
+`./jojo --jojo-native replay --completion native_ports/cli/completion.sse`.
+Add `--http` before `--completion` for a successful HTTP capture. This
+prints the first choice, including any reasoning and tool arguments, without
+executing tools. EOF can yield a partial response. See the
+[standalone source preview](native_ports/cli/SOURCE.md) for build and test limits.
+
+The same binary can replay an offline provider stream:
+`./jojo --jojo-native replay native_ports/cli/provider.sse`. Pass multiple
+files in capture order to join byte fragments before parsing. The example
+prints two JSON events, including HTTP 429. See the native CLI build
+instructions above for the scanner and sibling Mojo JSON include paths and input limits.
+To inspect the provider error decision, run
+`./jojo --jojo-native replay --finish-reason error native_ports/cli/provider.sse`.
+This returns status 429 and its error body. Replace `error` with `stop` for
+`null`. Replay does not contact a provider or retry a request.
+For a captured retryable 429, run
+`./jojo --jojo-native replay --finish-reason error --retry-headers native_ports/cli/provider.headers native_ports/cli/provider.sse`.
+This prints the 37-second wait without sleeping. Use synthetic header fields
+only. Numeric cooldowns are supported; adaptive backoff is not.
+
+For a complete synthetic HTTP/1.1 capture, run
+`./jojo --jojo-native replay --http --finish-reason error --retry native_ports/cli/provider.http`.
+This gives the same 37-second wait. Omit `--finish-reason error --retry` to
+inspect HTTP status and SSE events. The [framing limits](native_ports/README.md)
+require Content-Length or plain chunked transfer and uncompressed data.
+
+To print a synthetic streaming POST without sending it, run
+`./jojo --jojo-native request chat.invalid 443 /v1/chat/completions offline hello`.
+Use only synthetic inputs: command-line arguments and the raw request are
+visible. This [offline profile](native_ports/README.md) supplies no
+credentials and opens no connection. For ordered text messages, run
+`./jojo --jojo-native request --messages chat.invalid 443 /v1/chat/completions offline system rules user hello assistant hi user next`.
+Supply 1-64 role/text pairs totaling at most 65536 bytes of text.
+To omit usage on the initial request, try
+`./jojo --jojo-native request --model-overrides native_ports/cli/no-usage.json chat.invalid 443 /v1/chat/completions offline x`.
+The optional file is a synthetic JSON model_overrides section for the
+custom route, not a live config. It also works with `--messages`.
+Append `--after-rejection native_ports/cli/rejected.http` to print the
+replacement POST after a synthetic pre-delta 422 rejecting stream options.
+Streaming stays enabled; the usage extension is omitted.
+
+For interactive submitted-message previews, the [optional Rich escape
+kernel](native_ports/README.md) is a separate local build. Run
+`JOJO_NATIVE_MARKUP=1 ./jojo` after building it. The kernel accelerates
+long inputs in local checks but adds overhead for short prompts. Unset the
+variable to use Rich alone. Neither the renderer nor chat is Python-free.
+
+The [optional dotenv kernels](native_ports/python-dotenv/README.md) parse file bindings
+(`bindings_v1.so`) independently of placeholder scanning, lookup precedence
+and ordered references for non-live loads (`variables_v1.so`).
+Installing either library opts in the whole checkout. Remove it from
+`hermes_cli/jojo_dotenv/` and restart to disable it. Python still owns file
+decoding, warnings, profile isolation, dictionary access and live-key policy.
+
+The optional [packaging kernel](native_ports/packaging/README.md) normalizes
+ASCII names for cycle detection in plugin extras. Remove
+`hermes_cli/jojo_packaging/name_v1.so` and restart to restore Python-only
+normalization. The Python packaging dependency remains required.
+
+The [optional Starlette kernel](native_ports/starlette/README.md) checks the
+ASGI mount prefix for dashboard plugin HTTP and WebSocket paths. It does
+not replace routing or authentication. The adapter was slower than Python
+on a short path; leave it uninstalled for normal use. Remove
+`hermes_cli/jojo_starlette/route_v1.so` and restart to disable it.
 
 ### Optional source build instead of the overlay
 
@@ -142,6 +222,10 @@ Host-tuned libraries are not portable. Use the release overlay for deployment.
 See [benchmark results and limitations](visualbench/README.md#native-cpu-benchmarks).
 
 ## Migration audit
+
+The [dependency wave](native_ports/README.md) tracks standalone Mojo
+helpers separately from the loaded extensions. A passing helper does not
+remove a runtime dependency or change the audit below.
 
 `--require-native` checks only the current kernels. It does not mean the
 agent is standalone. Check dependency blockers offline from the checkout:

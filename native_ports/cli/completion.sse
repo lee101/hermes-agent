@@ -1,0 +1,7 @@
+data: {"model":"offline","choices":[{"delta":{"role":"assistant","content":"Hello "}}]}
+
+data: {"choices":[{"delta":{"content":"Jojo!"},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"total_tokens":12}}
+
+data: [DONE]

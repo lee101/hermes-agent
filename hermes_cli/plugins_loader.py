@@ -348,16 +348,20 @@ def _dist_installed(req: str, path: Optional[list[str]] = None,
         return False
     try:
         from packaging.requirements import Requirement
-        from packaging.utils import canonicalize_name
         parsed = Requirement(req)
         if not parsed.specifier.contains(found.version, prereleases=True):
             return False
     except (ImportError, ValueError):  # no packaging, or an unparseable requirement/version: presence decides
         return True
+    if not parsed.extras:
+        return True
+    from hermes_cli.jojo_packaging import canonicalize_name
+
+    normalized = canonicalize_name(parsed.name)
     for extra in sorted(parsed.extras):
         # *walked* ends cycles between extras, within one distribution or across several
         # (``alpha[x]`` -> ``beta[y]`` -> ``alpha[x]``), as ``pm.nix_admission._unmet`` does.
-        edge = (canonicalize_name(parsed.name), canonicalize_name(extra))
+        edge = (normalized, canonicalize_name(extra))
         if edge in walked:
             continue
         walked.add(edge)

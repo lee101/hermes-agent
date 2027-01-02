@@ -42,6 +42,14 @@ def parse_dotenv_text(text: str) -> list[tuple[str, str | None]]:
     """``(name, raw value)`` assignments of one dotenv document, uninterpolated, in file order."""
     # Imported lazily: gateway tests stub ``sys.modules["dotenv"]`` with a bare module exposing
     # only ``load_dotenv``, and ``gateway.run`` imports env_loader at import time.
+    from hermes_cli.jojo_dotenv import native_bindings
+
+    records = native_bindings(text)
+    if records is not None:
+        from dotenv.main import with_warn_for_invalid_lines
+
+        return [(b.key, b.value) for b in with_warn_for_invalid_lines(iter(records)) if b.key is not None]
+
     from dotenv.main import DotEnv
 
     return list(DotEnv(dotenv_path=None, stream=io.StringIO(text), interpolate=False).parse())
@@ -76,9 +84,24 @@ def resolve_dotenv_assignments(
     *live_names* marks takes that value (which later lines see), and *live_env* is updated with
     the file's live values.
     """
-    from dotenv.variables import parse_variables
+    if live_env is None:
+        from hermes_cli.jojo_dotenv import native_ordered
 
-    def expand(value: str, lookup: Mapping[str, str | None]) -> str:
+        result = native_ordered(assignments, lookup_env, override)
+        if result is not None:
+            return result
+    return _resolve_incrementally(assignments, lookup_env, override, live_env, live_names)
+
+
+def _resolve_incrementally(assignments, lookup_env, override, live_env, live_names):
+    # A live predicate can change the environment between assignments.
+    from hermes_cli.jojo_dotenv import native_expand, parse_variables
+
+    def expand(value: str, base: Mapping[str, str], earlier: dict[str, str], prefer_file: bool) -> str:
+        result = native_expand(value, base, earlier, prefer_file)
+        if result is not None:
+            return result
+        lookup = {**base, **earlier} if prefer_file else {**earlier, **base}
         return "".join(atom.resolve(lookup) for atom in parse_variables(value))
 
     resolved: dict[str, str | None] = {}
@@ -90,15 +113,14 @@ def resolve_dotenv_assignments(
             continue
         live_val: str | None = None
         if live_env is not None:
-            live_val = expand(value, {**live_env, **live_values})
+            live_val = expand(value, live_env, live_values, True)
             live_values[name] = live_val
         if live_env is not None and live_names is not None and live_names(name):
             resolved[name] = live_val
             if live_val is not None:
                 resolved_values[name] = live_val
         else:
-            overlay = {**lookup_env, **resolved_values} if override else {**resolved_values, **lookup_env}
-            val = expand(value, overlay)
+            val = expand(value, lookup_env, resolved_values, override)
             resolved[name] = resolved_values[name] = val
     if live_env is not None:
         live_env.update(live_values)
@@ -123,7 +145,8 @@ def load_dotenv_dict(
 
 def outside_env_reads(assignments: list[tuple[str, str | None]]) -> dict[str, set[str]]:
     """For each name *assignments* sets, the external env vars its final value reads under override."""
-    from dotenv.variables import Variable, parse_variables
+    from dotenv.variables import Variable
+    from hermes_cli.jojo_dotenv import parse_variables
 
     outside: dict[str, set[str]] = {}
     for name, value in assignments:
@@ -139,6 +162,11 @@ def outside_env_reads(assignments: list[tuple[str, str | None]]) -> dict[str, se
 
 def parse_dotenv_bindings_text(text: str) -> list[Any]:
     """Parse *text* into raw ``python-dotenv`` ``Binding`` records (preserving spans/comments)."""
+    from hermes_cli.jojo_dotenv import native_bindings
+
+    records = native_bindings(text)
+    if records is not None:
+        return records
     from dotenv.parser import parse_stream
 
     return list(parse_stream(io.StringIO(text)))
