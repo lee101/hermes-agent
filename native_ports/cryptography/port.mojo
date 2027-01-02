@@ -11,12 +11,14 @@ def pkcs7_pad(data: List[UInt8], block_size_bits: Int) raises -> List[UInt8]:
     if block_size_bits == 0:
         raise Error("block_size must be positive")
     var block_bytes = block_size_bits // 8
-    var pad_len = block_bytes - (len(data) % block_bytes)
-    var out = List[UInt8](capacity=len(data) + pad_len)
-    for b in data:
-        out.append(b)
+    var n = len(data)
+    var pad_len = block_bytes - (n % block_bytes)
+    var out = List[UInt8](capacity=n + pad_len)
+    if n > 0:
+        out.extend(Span(data))
+    var pad_byte = UInt8(pad_len)
     for _ in range(pad_len):
-        out.append(UInt8(pad_len))
+        out.append(pad_byte)
     return out^
 
 
@@ -25,18 +27,21 @@ def pkcs7_unpad(data: List[UInt8], block_size_bits: Int) raises -> List[UInt8]:
     if block_size_bits == 0:
         raise Error("block_size must be positive")
     var block_bytes = block_size_bits // 8
-    if len(data) == 0 or len(data) % block_bytes != 0:
+    var n = len(data)
+    if n == 0 or n % block_bytes != 0:
         raise Error("Invalid padding bytes.")
-    var pad_len = Int(data[len(data) - 1])
-    if pad_len == 0 or pad_len > block_bytes or pad_len > len(data):
+    var pad_len = Int(data[n - 1])
+    if pad_len == 0 or pad_len > block_bytes or pad_len > n:
         raise Error("Invalid padding bytes.")
     # Constant-time scan over the padding suffix.
     var bad: UInt8 = 0
-    for i in range(len(data) - pad_len, len(data)):
-        bad |= data[i] ^ UInt8(pad_len)
+    var pad_byte = UInt8(pad_len)
+    for i in range(n - pad_len, n):
+        bad |= data[i] ^ pad_byte
     if bad != 0:
         raise Error("Invalid padding bytes.")
-    var out = List[UInt8](capacity=len(data) - pad_len)
-    for i in range(len(data) - pad_len):
-        out.append(data[i])
+    var out_len = n - pad_len
+    var out = List[UInt8](capacity=out_len)
+    if out_len > 0:
+        out.extend(Span(data)[0:out_len])
     return out^
