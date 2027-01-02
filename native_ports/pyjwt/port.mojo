@@ -1,4 +1,5 @@
 """Native Mojo Base64URL encoding/decoding matching jwt.utils (PyJWT)."""
+from std.memory import bitcast
 
 
 comptime B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -6,27 +7,57 @@ comptime B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 
 def base64url_encode(data: List[UInt8]) -> String:
     """RFC 4648 URL-safe base64 encoding without '=' padding."""
-    var alpha = B64URL.as_bytes()
     var n = len(data)
-    var out = List[UInt8](capacity=((n + 2) // 3) * 4)
+    if n == 0:
+        return ""
+    var full = n // 3
+    var rem = n - full * 3
+    var out_len = full * 4 + (2 if rem == 1 else (3 if rem == 2 else 0))
+    var out = List[UInt8](unsafe_uninit_length=out_len)
+    var alpha = B64URL.as_bytes()
+    var table = Pointer[UInt8, ImmutAnyOrigin](unsafe_from_address=Int(alpha.unsafe_ptr()))
+    var src = Pointer[UInt8, ImmutAnyOrigin](unsafe_from_address=Int(data.unsafe_ptr()))
+    var out_ptr = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(out.unsafe_ptr()))
     var i = 0
-    while i + 3 <= n:
-        var v = (Int(data[i]) << 16) | (Int(data[i + 1]) << 8) | Int(data[i + 2])
-        out.append(alpha[(v >> 18) & 63])
-        out.append(alpha[(v >> 12) & 63])
-        out.append(alpha[(v >> 6) & 63])
-        out.append(alpha[v & 63])
+    var j = 0
+    while i + 16 <= n:
+        var v = src.unsafe_load[width=16](i)
+        var shuf = v.shuffle[2, 1, 0, 0, 5, 4, 3, 3, 8, 7, 6, 6, 11, 10, 9, 9]()
+        var w = bitcast[DType.uint32, 4](shuf)
+        var packed = (
+            ((w >> 18) & 0x3F)
+            | ((w >> 4) & 0x3F00)
+            | ((w << 10) & 0x3F0000)
+            | ((w & 0x3F) << 24)
+        )
+        var x = bitcast[DType.uint8, 16](packed)
+        var ascii = x + 65
+        ascii = x.ge(26).select(x + 71, ascii)
+        ascii = x.ge(52).select(x - 4, ascii)
+        ascii = x.eq(62).select(SIMD[DType.uint8, 16](45), ascii)
+        ascii = x.eq(63).select(SIMD[DType.uint8, 16](95), ascii)
+        out_ptr.unsafe_store(j, ascii)
+        i += 12
+        j += 16
+    var limit = full * 3
+    while i < limit:
+        var v = (Int(src[unsafe_offset=i]) << 16) | (Int(src[unsafe_offset=i + 1]) << 8) | Int(src[unsafe_offset=i + 2])
+        out_ptr[unsafe_offset=j] = table[unsafe_offset=(v >> 18) & 63]
+        out_ptr[unsafe_offset=j + 1] = table[unsafe_offset=(v >> 12) & 63]
+        out_ptr[unsafe_offset=j + 2] = table[unsafe_offset=(v >> 6) & 63]
+        out_ptr[unsafe_offset=j + 3] = table[unsafe_offset=v & 63]
         i += 3
-    var rem = n - i
+        j += 4
     if rem == 1:
-        var v = Int(data[i]) << 16
-        out.append(alpha[(v >> 18) & 63])
-        out.append(alpha[(v >> 12) & 63])
+        var v = Int(src[unsafe_offset=i]) << 16
+        out_ptr[unsafe_offset=j] = table[unsafe_offset=(v >> 18) & 63]
+        out_ptr[unsafe_offset=j + 1] = table[unsafe_offset=(v >> 12) & 63]
     elif rem == 2:
-        var v = (Int(data[i]) << 16) | (Int(data[i + 1]) << 8)
-        out.append(alpha[(v >> 18) & 63])
-        out.append(alpha[(v >> 12) & 63])
-        out.append(alpha[(v >> 6) & 63])
+        var v = (Int(src[unsafe_offset=i]) << 16) | (Int(src[unsafe_offset=i + 1]) << 8)
+        out_ptr[unsafe_offset=j] = table[unsafe_offset=(v >> 18) & 63]
+        out_ptr[unsafe_offset=j + 1] = table[unsafe_offset=(v >> 12) & 63]
+        out_ptr[unsafe_offset=j + 2] = table[unsafe_offset=(v >> 6) & 63]
+    _ = alpha
     return String(unsafe_from_utf8=out^)
 
 
